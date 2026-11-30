@@ -1,0 +1,244 @@
+// A project: a frame of a chosen shape on a key colour, and the layers drawn on it. Layers
+// are in frame units (the frame's short side is 1080), positioned by their centre, and drawn
+// in order: the first is at the back.
+
+export const ASPECTS = {
+  '16:9': { w: 1920, h: 1080, label: '16:9 Landscape' },
+  '9:16': { w: 1080, h: 1920, label: '9:16 Vertical' },
+  '1:1': { w: 1080, h: 1080, label: '1:1 Square' },
+  '4:5': { w: 1080, h: 1350, label: '4:5 Portrait' },
+  '4:3': { w: 1440, h: 1080, label: '4:3 Classic' },
+} as const;
+export type AspectId = keyof typeof ASPECTS;
+
+/** Export sizes: how many pixels per frame unit. */
+export const SIZES = { 1: '1080p', 2: '4K' } as const;
+export type Scale = keyof typeof SIZES;
+
+export const KEYS = [
+  { name: 'Green', value: '#00ff00' },
+  { name: 'Blue', value: '#0000ff' },
+] as const;
+
+export type Kind = 'text' | 'rect' | 'ellipse' | 'line' | 'arrow' | 'image';
+
+export const EFFECTS = {
+  none: 'None',
+  fade: 'Fade',
+  'slide-left': 'Slide from left',
+  'slide-right': 'Slide from right',
+  'slide-up': 'Slide from top',
+  'slide-down': 'Slide from bottom',
+  pop: 'Pop',
+  grow: 'Grow',
+  wipe: 'Wipe',
+  typewriter: 'Typewriter',
+} as const;
+export type Effect = keyof typeof EFFECTS;
+
+export const EASES = {
+  'ease-out': 'Smooth',
+  'ease-in-out': 'Gentle',
+  linear: 'Steady',
+  back: 'Bounce',
+} as const;
+export type Ease = keyof typeof EASES;
+
+export interface Transition {
+  effect: Effect;
+  /** Seconds. */
+  duration: number;
+  ease: Ease;
+}
+
+export type Align = 'left' | 'center' | 'right';
+
+export interface Layer {
+  id: string;
+  kind: Kind;
+  name: string;
+  hidden: boolean;
+  /** Centre, size and turn (degrees clockwise). */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation: number;
+  opacity: number;
+  /** '' for none. Lines and arrows draw in `stroke`. */
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+  /** Rounded corners on boxes. */
+  radius: number;
+  /** A hard drop shadow (no blur, so the key colour never shows through it). */
+  shadow: boolean;
+  shadowColor: string;
+  shadowX: number;
+  shadowY: number;
+  text: string;
+  font: string;
+  size: number;
+  weight: number;
+  italic: boolean;
+  align: Align;
+  lineHeight: number;
+  /** The image's id in the store. */
+  asset: string;
+  /** Seconds from the start of the video. */
+  start: number;
+  end: number;
+  enter: Transition;
+  exit: Transition;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  aspect: AspectId;
+  scale: Scale;
+  key: string;
+  /** Seconds. */
+  duration: number;
+  fps: 30 | 60;
+  layers: Layer[];
+  updated: number;
+}
+
+export const uid = () =>
+  Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+
+export const frameOf = (p: Pick<Project, 'aspect'>) => ASPECTS[p.aspect];
+
+const NAMES: Record<Kind, string> = {
+  text: 'Text',
+  rect: 'Box',
+  ellipse: 'Circle',
+  line: 'Line',
+  arrow: 'Arrow',
+  image: 'Image',
+};
+
+/** A new layer of a kind, in the middle of the frame, showing for the whole video. */
+export function newLayer(kind: Kind, project: Project): Layer {
+  const { w: fw, h: fh } = frameOf(project);
+  const base: Layer = {
+    id: uid(),
+    kind,
+    name: NAMES[kind],
+    hidden: false,
+    x: fw / 2,
+    y: fh / 2,
+    w: 400,
+    h: 240,
+    rotation: 0,
+    opacity: 1,
+    fill: '#ffffff',
+    stroke: '#111111',
+    strokeWidth: 0,
+    radius: 0,
+    shadow: false,
+    shadowColor: '#000000',
+    shadowX: 6,
+    shadowY: 6,
+    text: '',
+    font: 'Helvetica Neue',
+    size: 96,
+    weight: 700,
+    italic: false,
+    align: 'center',
+    lineHeight: 1.15,
+    asset: '',
+    start: 0,
+    end: project.duration,
+    enter: { effect: 'fade', duration: 0.5, ease: 'ease-out' },
+    exit: { effect: 'fade', duration: 0.5, ease: 'ease-out' },
+  };
+  switch (kind) {
+    case 'text':
+      return { ...base, text: 'Your title', w: 900, h: 110, strokeWidth: 0 };
+    case 'rect':
+      return { ...base, fill: '#111111', radius: 16 };
+    case 'ellipse':
+      return { ...base, w: 240, fill: '#ffcc00' };
+    case 'line':
+      return { ...base, h: 40, stroke: '#ffffff', strokeWidth: 10 };
+    case 'arrow':
+      return { ...base, h: 80, stroke: '#ffcc00', strokeWidth: 14 };
+    case 'image':
+      return {
+        ...base,
+        fill: '',
+        enter: { ...base.enter },
+        exit: { ...base.exit },
+      };
+  }
+}
+
+export function newProject(name = 'Untitled'): Project {
+  const project: Project = {
+    id: uid(),
+    name,
+    aspect: '16:9',
+    scale: 1,
+    key: KEYS[0].value,
+    duration: 5,
+    fps: 30,
+    layers: [],
+    updated: Date.now(),
+  };
+  const title = newLayer('text', project);
+  title.y = 820;
+  project.layers.push(title);
+  return project;
+}
+
+/** Changes the frame's shape, keeping each layer the same distance from the centre. */
+export function setAspect(project: Project, aspect: AspectId): void {
+  const a = frameOf(project);
+  const b = ASPECTS[aspect];
+  for (const l of project.layers) {
+    l.x += (b.w - a.w) / 2;
+    l.y += (b.h - a.h) / 2;
+  }
+  project.aspect = aspect;
+}
+
+/** Changes the video's length. Layers that ran to the end still do; nothing runs past it. */
+export function setDuration(project: Project, seconds: number): void {
+  const d = Math.min(600, Math.max(0.5, Math.round(seconds * 10) / 10));
+  for (const l of project.layers) {
+    if (Math.abs(l.end - project.duration) < 1e-6 || l.end > d) l.end = d;
+    if (l.start > l.end - 0.1) l.start = Math.max(0, l.end - 0.1);
+  }
+  project.duration = d;
+}
+
+/** A copy of a layer, a little down and to the right. */
+export function duplicateLayer(l: Layer): Layer {
+  return {
+    ...structuredClone(l),
+    id: uid(),
+    x: l.x + 30,
+    y: l.y + 30,
+    name: `${l.name} copy`,
+  };
+}
+
+/** Fills in anything a project saved by an older version lacks. */
+export function upgrade(p: Project): Project {
+  const blank = newProject();
+  const project: Project = { ...blank, ...p, layers: [] };
+  project.layers = p.layers.map((l) => ({
+    ...newLayer(l.kind, project),
+    ...l,
+  }));
+  return project;
+}
+
+/** A layer's file-name-safe name. */
+export const fileName = (name: string) =>
+  name
+    .trim()
+    .replace(/[^\w\- ]+/g, '')
+    .replace(/\s+/g, '-') || 'overlay';

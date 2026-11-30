@@ -1,0 +1,972 @@
+// The editor: the frame in the middle, tools to the left, the selected layer's settings to the
+// right, the timeline below. Changes save themselves.
+import { stateAt } from '../anim';
+import { download, exportMp4, exportPng, Cancelled } from '../exporter';
+import {
+  HANDLES,
+  hit,
+  resize,
+  snapCentre,
+  toLocal,
+  turnTo,
+  type Handle,
+  type Point,
+} from '../geometry';
+import { History } from '../history';
+import {
+  ASPECTS,
+  KEYS,
+  SIZES,
+  duplicateLayer,
+  fileName,
+  frameOf,
+  newLayer,
+  newProject,
+  setAspect,
+  uid,
+  type AspectId,
+  type Kind,
+  type Layer,
+  type Project,
+  type Scale,
+} from '../model';
+import { drawFrame, drawLayer, layoutText } from '../render';
+import {
+  deleteProject,
+  lastProjectId,
+  listProjects,
+  loadAsset,
+  loadProject,
+  saveAsset,
+  saveProject,
+} from '../store';
+import { h, iconFor } from './dom';
+import { buildPanel } from './panel';
+import { buildTimeline } from './timeline';
+
+const TOOLS: { kind: Kind; label: string }[] = [
+  { kind: 'text', label: 'Text' },
+  { kind: 'rect', label: 'Box' },
+  { kind: 'ellipse', label: 'Circle' },
+  { kind: 'line', label: 'Line' },
+  { kind: 'arrow', label: 'Arrow' },
+  { kind: 'image', label: 'Image' },
+];
+
+async function loadImage(
+  blob: Blob,
+): Promise<CanvasImageSource & { width: number; height: number }> {
+  try {
+    return await createImageBitmap(blob);
+  } catch {
+    // SVGs, in some browsers, only load as an image element.
+    const img = new Image();
+    img.src = URL.createObjectURL(blob);
+    await img.decode();
+    return img;
+  }
+}
+
+type Drag =
+  | { mode: 'move'; start: Layer; p0: Point }
+  | { mode: 'resize'; start: Layer; handle: Handle }
+  | { mode: 'rotate'; start: Layer };
+
+export class Editor {
+  project: Project;
+  selected: string | null = null;
+  time = 0;
+  playing = false;
+  images = new Map<
+    string,
+    CanvasImageSource & { width: number; height: number }
+  >();
+  history: History<Project>;
+
+  readonly root: HTMLElement;
+  private canvas = h('canvas', {
+    class: 'view',
+    'aria-label': 'Overlay preview',
+  });
+  private frameEl = h('div', { class: 'frame' });
+  private overlay = h('div', { class: 'overlay' });
+  private stageEl = h('div', { class: 'stage' });
+  private panelEl = h('aside', {
+    class: 'panel',
+    'aria-label': 'Layer settings',
+  });
+  private timelineEl = h('section', {
+    class: 'timeline',
+    'aria-label': 'Timeline',
+  });
+  private nameInput = h('input', {
+    class: 'project-name',
+    'aria-label': 'Project name',
+    maxlength: 80,
+  });
+  private undoBtn = h(
+    'button',
+    {
+      class: 'icon-btn',
+      title: 'Undo',
+      'aria-label': 'Undo',
+      onclick: () => this.undo(),
+    },
+    iconFor('undo'),
+  );
+  private redoBtn = h(
+    'button',
+    {
+      class: 'icon-btn',
+      title: 'Redo',
+      'aria-label': 'Redo',
+      onclick: () => this.redo(),
+    },
+    iconFor('redo'),
+  );
+  private aspectSel = h('select', { 'aria-label': 'Frame shape' });
+  private sizeSel = h('select', { 'aria-label': 'Size' });
+  private keySel = h('select', { 'aria-label': 'Key colour' });
+  private keyColor = h('input', {
+    type: 'color',
+    'aria-label': 'Custom key colour',
+  });
+  private fileInput = h('input', {
+    type: 'file',
+    accept: 'image/*',
+    multiple: true,
+    hidden: true,
+  });
+  private css = 1; // CSS pixels per frame unit
+  private drag: Drag | null = null;
+  private guides = { x: false, y: false };
+  private dirty = false;
+  private saveTimer = 0;
+  private commitTimer = 0;
+  private lastTick = 0;
+  private panel: { rebuild(): void; sync(): void };
+  private timeline: { update(): void };
+  private measure = document.createElement('canvas').getContext('2d')!;
+
+  constructor(root: HTMLElement, project: Project) {
+    this.root = root;
+    this.project = project;
+    this.history = new History(project);
+    this.time = this.restTime();
+    root.replaceChildren(
+      this.topBar(),
+      h('main', { class: 'work' }, this.tools(), this.stage(), this.panelEl),
+      this.timelineEl,
+    );
+    this.panel = buildPanel(this, this.panelEl);
+    this.timeline = buildTimeline(this, this.timelineEl);
+    this.bindKeys();
+    this.syncTop();
+    this.panel.rebuild();
+    this.timeline.update();
+    this.draw();
+  }
+
+  /** A moment to show while editing: after the transitions in, if there's time. */
+  restTime(): number {
+    return Math.min(1, this.project.duration / 2);
+  }
+
+  get frame() {
+    return frameOf(this.project);
+  }
+
+  layer(id = this.selected): Layer | undefined {
+    return this.project.layers.find((l) => l.id === id);
+  }
+
+  /** After any change: redraw, and save and record it for undo once it settles. */
+  changed(opts: { structure?: boolean; panel?: boolean } = {}): void {
+    this.project.updated = Date.now();
+    this.draw();
+    if (opts.structure) this.panel.rebuild();
+    else if (opts.panel !== false) this.panel.sync();
+    this.timeline.update();
+    clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(
+      () => void saveProject(this.project),
+      400,
+    );
+    clearTimeout(this.commitTimer);
+    this.commitTimer = window.setTimeout(() => this.commit(), 350);
+  }
+
+  commit(): void {
+    clearTimeout(this.commitTimer);
+    this.history.commit(this.project);
+    this.syncUndo();
+  }
+
+  select(id: string | null): void {
+    if (this.selected === id) return;
+    this.selected = id;
+    this.panel.rebuild();
+    this.timeline.update();
+    this.draw();
+  }
+
+  setTime(t: number): void {
+    this.time = Math.min(this.project.duration, Math.max(0, t));
+    this.timeline.update();
+    this.draw();
+  }
+
+  /** Replaces the whole project (open, undo, redo). */
+  load(project: Project, fresh: boolean): void {
+    this.project = project;
+    if (fresh) {
+      this.history = new History(project);
+      this.selected = null;
+      this.time = this.restTime();
+      void this.loadImages();
+    }
+    if (!this.layer()) this.selected = null;
+    this.time = Math.min(this.time, project.duration);
+    this.syncTop();
+    this.syncUndo();
+    this.panel.rebuild();
+    this.timeline.update();
+    this.fit();
+    this.draw();
+  }
+
+  async loadImages(): Promise<void> {
+    for (const l of this.project.layers) {
+      if (l.kind !== 'image' || !l.asset || this.images.has(l.asset)) continue;
+      const blob = await loadAsset(l.asset);
+      if (blob) this.images.set(l.asset, await loadImage(blob));
+    }
+    this.draw();
+  }
+
+  // Layers
+
+  add(kind: Kind): void {
+    if (kind === 'image') {
+      this.fileInput.click();
+      return;
+    }
+    const l = newLayer(kind, this.project);
+    this.insert(l);
+  }
+
+  private insert(l: Layer): void {
+    this.project.layers.push(l);
+    this.selected = l.id;
+    if (!stateAt(l, this.time, this.frame).visible)
+      this.time = Math.min(
+        l.end - 0.01,
+        l.start + Math.min(1, (l.end - l.start) / 2),
+      );
+    this.changed({ structure: true });
+  }
+
+  async addImage(blob: Blob, name = 'Image'): Promise<void> {
+    // Some browsers give SVG files no type, and won't draw them without it.
+    const file =
+      !blob.type && /\.svg$/i.test(name)
+        ? new Blob([blob], { type: 'image/svg+xml' })
+        : blob;
+    const id = uid();
+    let img;
+    try {
+      img = await loadImage(file);
+    } catch {
+      alert(`“${name}” couldn’t be opened as an image.`);
+      return;
+    }
+    await saveAsset(id, file);
+    this.images.set(id, img);
+    const l = newLayer('image', this.project);
+    const { w, h } = this.frame;
+    const k = Math.min((w * 0.6) / img.width, (h * 0.6) / img.height);
+    l.w = Math.round(img.width * k);
+    l.h = Math.round(img.height * k);
+    l.asset = id;
+    l.name = name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Image';
+    this.insert(l);
+  }
+
+  remove(id = this.selected): void {
+    const i = this.project.layers.findIndex((l) => l.id === id);
+    if (i < 0) return;
+    this.project.layers.splice(i, 1);
+    this.selected = null;
+    this.changed({ structure: true });
+  }
+
+  duplicate(id = this.selected): void {
+    const l = this.layer(id);
+    if (!l) return;
+    const copy = duplicateLayer(l);
+    const i = this.project.layers.indexOf(l);
+    this.project.layers.splice(i + 1, 0, copy);
+    this.selected = copy.id;
+    this.changed({ structure: true });
+  }
+
+  /** Moves a layer up (toward the front) or down the stack. */
+  restack(id: string, by: 1 | -1): void {
+    const layers = this.project.layers;
+    const i = layers.findIndex((l) => l.id === id);
+    const j = i + by;
+    if (i < 0 || j < 0 || j >= layers.length) return;
+    [layers[i], layers[j]] = [layers[j], layers[i]];
+    this.changed({ structure: true });
+  }
+
+  undo(): void {
+    this.commit();
+    const p = this.history.undo();
+    if (p) (this.load(p, false), void saveProject(this.project));
+  }
+
+  redo(): void {
+    const p = this.history.redo();
+    if (p) (this.load(p, false), void saveProject(this.project));
+  }
+
+  private syncUndo(): void {
+    this.undoBtn.disabled = !this.history.canUndo;
+    this.redoBtn.disabled = !this.history.canRedo;
+  }
+
+  // Playing
+
+  togglePlay(): void {
+    this.playing = !this.playing;
+    if (this.playing) {
+      if (this.time >= this.project.duration - 1e-3) this.time = 0;
+      this.lastTick = performance.now();
+      requestAnimationFrame(this.tick);
+    }
+    this.timeline.update();
+  }
+
+  private tick = (now: number) => {
+    if (!this.playing) return;
+    const t = this.time + (now - this.lastTick) / 1000;
+    this.lastTick = now;
+    if (t >= this.project.duration) {
+      this.playing = false;
+      this.setTime(this.project.duration);
+      return;
+    }
+    this.setTime(t);
+    requestAnimationFrame(this.tick);
+  };
+
+  // Drawing
+
+  draw(): void {
+    if (this.dirty) return;
+    this.dirty = true;
+    requestAnimationFrame(() => {
+      this.dirty = false;
+      this.paint();
+    });
+  }
+
+  private paint(): void {
+    // Text boxes are as tall as their lines.
+    for (const l of this.project.layers)
+      if (l.kind === 'text')
+        l.h = Math.max(1, layoutText(this.measure, l).height);
+    const ctx = this.canvas.getContext('2d');
+    if (!ctx) return;
+    const k = this.canvas.width / this.frame.w;
+    drawFrame(
+      ctx,
+      this.project,
+      { time: this.time, background: this.project.key, scale: k },
+      this.images,
+    );
+    // While editing, the selected layer shows faintly even when it's out at this moment.
+    const sel = this.layer();
+    if (
+      sel &&
+      !this.playing &&
+      !sel.hidden &&
+      !stateAt(sel, this.time, this.frame).visible
+    ) {
+      ctx.save();
+      ctx.globalAlpha = 0.35;
+      drawLayer(ctx, sel, stateAt(sel, null, this.frame), k, this.images);
+      ctx.restore();
+    }
+    this.paintOverlay();
+  }
+
+  private paintOverlay(): void {
+    const c = this.css;
+    const l = this.layer();
+    const parts: Node[] = [];
+    if (this.guides.x)
+      parts.push(
+        h('div', {
+          class: 'guide v',
+          style: `left:${(this.frame.w / 2) * c}px`,
+        }),
+      );
+    if (this.guides.y)
+      parts.push(
+        h('div', {
+          class: 'guide hz',
+          style: `top:${(this.frame.h / 2) * c}px`,
+        }),
+      );
+    if (l && !l.hidden && !this.playing) {
+      const box = h('div', {
+        class: `sel${this.drag ? ' dragging' : ''}`,
+        style: `left:${(l.x - l.w / 2) * c}px;top:${(l.y - l.h / 2) * c}px;width:${l.w * c}px;height:${l.h * c}px;transform:rotate(${l.rotation}deg)`,
+      });
+      for (const hd of HANDLES) {
+        if (l.kind === 'text' && hd.sx === 0) continue; // text is as tall as its lines
+        box.append(
+          h('div', {
+            class: `handle h${hd.sx}${hd.sy}`,
+            'data-sx': hd.sx,
+            'data-sy': hd.sy,
+          }),
+        );
+      }
+      box.append(
+        h('div', { class: 'rot-stem' }),
+        h('div', { class: 'handle rot', 'data-rot': '1', title: 'Turn' }),
+      );
+      parts.push(box);
+    }
+    this.overlay.replaceChildren(...parts);
+  }
+
+  /** Sizes the frame to fit the space it has, keeping its shape. */
+  fit(): void {
+    const { w, h: fh } = this.frame;
+    const r = this.stageEl.getBoundingClientRect();
+    const k = Math.max(
+      0.05,
+      Math.min((r.width - 48) / w, (r.height - 48) / fh),
+    );
+    this.css = k;
+    this.frameEl.style.width = `${Math.round(w * k)}px`;
+    this.frameEl.style.height = `${Math.round(fh * k)}px`;
+    const dpr = window.devicePixelRatio || 1;
+    this.canvas.width = Math.round(w * k * dpr);
+    this.canvas.height = Math.round(fh * k * dpr);
+    this.draw();
+  }
+
+  // Building the page
+
+  private topBar(): HTMLElement {
+    this.nameInput.addEventListener('input', () => {
+      this.project.name = this.nameInput.value;
+      this.changed({ panel: false });
+    });
+    for (const [id, a] of Object.entries(ASPECTS))
+      this.aspectSel.append(h('option', { value: id }, a.label));
+    this.aspectSel.addEventListener('change', () => {
+      setAspect(this.project, this.aspectSel.value as AspectId);
+      this.fit();
+      this.changed();
+    });
+    for (const [s, label] of Object.entries(SIZES))
+      this.sizeSel.append(h('option', { value: s }, label));
+    this.sizeSel.addEventListener('change', () => {
+      this.project.scale = Number(this.sizeSel.value) as Scale;
+      this.changed();
+    });
+    for (const k of KEYS)
+      this.keySel.append(h('option', { value: k.value }, k.name));
+    this.keySel.append(h('option', { value: 'custom' }, 'Custom'));
+    this.keySel.addEventListener('change', () => {
+      if (this.keySel.value !== 'custom') this.project.key = this.keySel.value;
+      else this.keyColor.click();
+      this.syncTop();
+      this.changed();
+    });
+    this.keyColor.addEventListener('input', () => {
+      this.project.key = this.keyColor.value;
+      this.syncTop();
+      this.changed();
+    });
+    return h(
+      'header',
+      { class: 'top' },
+      h('span', { class: 'brand' }, 'Overlay Maker'),
+      h(
+        'button',
+        { class: 'btn ghost', onclick: () => void this.openProjects() },
+        iconFor('folder'),
+        'Projects',
+      ),
+      this.nameInput,
+      h('div', { class: 'spacer' }),
+      h(
+        'label',
+        { class: 'field inline' },
+        h('span', {}, 'Frame'),
+        this.aspectSel,
+      ),
+      h(
+        'label',
+        { class: 'field inline' },
+        h('span', {}, 'Size'),
+        this.sizeSel,
+      ),
+      h(
+        'label',
+        { class: 'field inline' },
+        h('span', {}, 'Key'),
+        this.keySel,
+        this.keyColor,
+      ),
+      h('div', { class: 'spacer' }),
+      this.undoBtn,
+      this.redoBtn,
+      h(
+        'button',
+        { class: 'btn primary', onclick: () => this.openExport() },
+        iconFor('download'),
+        'Export',
+      ),
+    );
+  }
+
+  syncTop(): void {
+    const p = this.project;
+    if (document.activeElement !== this.nameInput)
+      this.nameInput.value = p.name;
+    this.aspectSel.value = p.aspect;
+    this.sizeSel.value = String(p.scale);
+    this.keySel.value = KEYS.some((k) => k.value === p.key) ? p.key : 'custom';
+    this.keyColor.value = p.key;
+    document.title = `${p.name || 'Untitled'} - Overlay Maker`;
+  }
+
+  private tools(): HTMLElement {
+    this.fileInput.addEventListener('change', async () => {
+      for (const f of Array.from(this.fileInput.files ?? []))
+        await this.addImage(f, f.name);
+      this.fileInput.value = '';
+    });
+    return h(
+      'nav',
+      { class: 'tools', 'aria-label': 'Add' },
+      ...TOOLS.map((t) =>
+        h(
+          'button',
+          {
+            class: 'tool',
+            'data-kind': t.kind,
+            onclick: () => this.add(t.kind),
+          },
+          iconFor(t.kind),
+          h('span', {}, t.label),
+        ),
+      ),
+      this.fileInput,
+    );
+  }
+
+  private stage(): HTMLElement {
+    this.frameEl.append(this.canvas, this.overlay);
+    this.stageEl.append(this.frameEl);
+    new ResizeObserver(() => this.fit()).observe(this.stageEl);
+    this.overlay.addEventListener('pointerdown', (e) => this.pointerDown(e));
+    this.overlay.addEventListener('pointermove', (e) => this.pointerMove(e));
+    this.overlay.addEventListener('pointerup', () => this.pointerUp());
+    this.overlay.addEventListener('pointercancel', () => this.pointerUp());
+    this.overlay.addEventListener('dblclick', (e) => {
+      const l = hit(this.project.layers, this.point(e));
+      if (l?.kind === 'text') {
+        this.select(l.id);
+        const ta = this.panelEl.querySelector<HTMLTextAreaElement>('textarea');
+        ta?.focus();
+        ta?.select();
+      }
+    });
+    // Images can be dropped on the frame, or pasted.
+    this.stageEl.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      this.stageEl.classList.add('drop');
+    });
+    this.stageEl.addEventListener('dragleave', () =>
+      this.stageEl.classList.remove('drop'),
+    );
+    this.stageEl.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      this.stageEl.classList.remove('drop');
+      for (const f of Array.from(e.dataTransfer?.files ?? []))
+        if (f.type.startsWith('image/') || /\.svg$/i.test(f.name))
+          await this.addImage(f, f.name);
+    });
+    document.addEventListener('paste', async (e) => {
+      if (isTyping(e.target)) return;
+      for (const item of Array.from(e.clipboardData?.items ?? [])) {
+        const f = item.type.startsWith('image/') ? item.getAsFile() : null;
+        if (f) await this.addImage(f, 'Pasted image');
+      }
+    });
+    return this.stageEl;
+  }
+
+  private point(e: MouseEvent): Point {
+    const r = this.frameEl.getBoundingClientRect();
+    return {
+      x: (e.clientX - r.left) / this.css,
+      y: (e.clientY - r.top) / this.css,
+    };
+  }
+
+  private pointerDown(e: PointerEvent): void {
+    if (e.button !== 0) return;
+    if (this.playing) this.togglePlay();
+    const p = this.point(e);
+    const t = e.target as HTMLElement;
+    const sel = this.layer();
+    if (sel && t.dataset.rot) {
+      this.drag = { mode: 'rotate', start: structuredClone(sel) };
+    } else if (sel && t.dataset.sx !== undefined) {
+      this.drag = {
+        mode: 'resize',
+        start: structuredClone(sel),
+        handle: {
+          sx: Number(t.dataset.sx),
+          sy: Number(t.dataset.sy),
+        } as Handle,
+      };
+    } else {
+      // The selected layer stays under the pointer even if another is on top of it.
+      const l =
+        sel &&
+        !sel.hidden &&
+        Math.abs(toLocal(sel, p).x) <= sel.w / 2 &&
+        Math.abs(toLocal(sel, p).y) <= sel.h / 2
+          ? sel
+          : hit(this.project.layers, p);
+      this.select(l?.id ?? null);
+      if (!l) return;
+      this.drag = { mode: 'move', start: structuredClone(l), p0: p };
+    }
+    this.overlay.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  }
+
+  private pointerMove(e: PointerEvent): void {
+    const d = this.drag;
+    const l = this.layer();
+    if (!d || !l) return;
+    const p = this.point(e);
+    if (d.mode === 'move') {
+      const next = { x: d.start.x + p.x - d.p0.x, y: d.start.y + p.y - d.p0.y };
+      const s = e.altKey
+        ? { p: next, x: false, y: false }
+        : snapCentre(next, this.frame, 8 / this.css);
+      l.x = Math.round(s.p.x * 10) / 10;
+      l.y = Math.round(s.p.y * 10) / 10;
+      this.guides = { x: s.x, y: s.y };
+    } else if (d.mode === 'resize') {
+      // Corners keep text and images in proportion; Shift frees them (or locks shapes).
+      const proportional =
+        d.start.kind === 'text' || d.start.kind === 'image'
+          ? !e.shiftKey
+          : e.shiftKey;
+      const b = resize(d.start, d.handle, p, proportional);
+      if (d.start.kind === 'text') {
+        // Corners scale the text; the sides rewrap it. Its height follows its lines.
+        if (d.handle.sy)
+          l.size = Math.max(
+            4,
+            Math.round(d.start.size * (b.w / d.start.w) * 10) / 10,
+          );
+        Object.assign(l, { x: b.x, y: b.y, w: Math.round(b.w) });
+      } else Object.assign(l, b, { w: Math.round(b.w), h: Math.round(b.h) });
+    } else {
+      l.rotation = turnTo(d.start, p, e.shiftKey);
+    }
+    this.changed();
+  }
+
+  private pointerUp(): void {
+    if (!this.drag) return;
+    this.drag = null;
+    this.guides = { x: false, y: false };
+    this.draw();
+    this.commit();
+  }
+
+  private bindKeys(): void {
+    document.addEventListener('keydown', (e) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z') {
+        if (isTyping(e.target)) return;
+        e.preventDefault();
+        if (e.shiftKey) this.redo();
+        else this.undo();
+        return;
+      }
+      if (isTyping(e.target) || document.querySelector('dialog[open]')) return;
+      const l = this.layer();
+      if (e.key === ' ') {
+        e.preventDefault();
+        this.togglePlay();
+      } else if (l && (e.key === 'Delete' || e.key === 'Backspace')) {
+        e.preventDefault();
+        this.remove();
+      } else if (l && mod && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        this.duplicate();
+      } else if (e.key === 'Escape') {
+        this.select(null);
+      } else if (l && e.key.startsWith('Arrow')) {
+        e.preventDefault();
+        const n = e.shiftKey ? 10 : 1;
+        if (e.key === 'ArrowLeft') l.x -= n;
+        if (e.key === 'ArrowRight') l.x += n;
+        if (e.key === 'ArrowUp') l.y -= n;
+        if (e.key === 'ArrowDown') l.y += n;
+        this.changed();
+      }
+    });
+  }
+
+  // Dialogs
+
+  private dialog(title: string, ...body: Node[]): HTMLDialogElement {
+    const d = h(
+      'dialog',
+      { class: 'dialog', 'aria-label': title },
+      h(
+        'div',
+        { class: 'dialog-head' },
+        h('h2', {}, title),
+        h(
+          'button',
+          {
+            class: 'icon-btn',
+            'aria-label': 'Close',
+            onclick: () => d.close(),
+          },
+          iconFor('close'),
+        ),
+      ),
+      ...body,
+    );
+    d.addEventListener('close', () => d.remove());
+    document.body.append(d);
+    d.showModal();
+    return d;
+  }
+
+  private openExport(): void {
+    this.commit();
+    const p = this.project;
+    const { w, h: fh } = this.frame;
+    const name = fileName(p.name);
+    const status = h('p', { class: 'status', role: 'status' });
+    const bar = h('progress', { max: 1, value: 0, hidden: true });
+    const still = async (transparent: boolean) => {
+      const blob = await exportPng(p, this.images, transparent);
+      download(blob, `${name}${transparent ? '-clear' : ''}.png`);
+      status.textContent = 'Saved to Downloads.';
+    };
+    let abort: AbortController | null = null;
+    const videoBtn = h(
+      'button',
+      { class: 'btn primary', 'data-action': 'video' },
+      'Make video',
+    );
+    videoBtn.addEventListener('click', async () => {
+      if (abort) {
+        abort.abort();
+        return;
+      }
+      abort = new AbortController();
+      videoBtn.textContent = 'Cancel';
+      bar.hidden = false;
+      status.textContent = 'Making video…';
+      try {
+        const blob = await exportMp4(
+          p,
+          this.images,
+          (f) => (bar.value = f),
+          abort.signal,
+        );
+        download(blob, `${name}.mp4`);
+        status.textContent = 'Saved to Downloads.';
+      } catch (err) {
+        status.textContent =
+          err instanceof Cancelled
+            ? 'Cancelled.'
+            : err instanceof Error
+              ? err.message
+              : String(err);
+      } finally {
+        abort = null;
+        bar.hidden = true;
+        videoBtn.textContent = 'Make video';
+      }
+    });
+    const d = this.dialog(
+      'Export',
+      h(
+        'section',
+        { class: 'export-part' },
+        h('h3', {}, 'Still image'),
+        h('p', { class: 'meta' }, `PNG, ${w * p.scale} × ${fh * p.scale}`),
+        h(
+          'div',
+          { class: 'row' },
+          h(
+            'button',
+            {
+              class: 'btn',
+              'data-action': 'png',
+              onclick: () => void still(false),
+            },
+            'On key colour',
+          ),
+          h(
+            'button',
+            {
+              class: 'btn',
+              'data-action': 'png-clear',
+              onclick: () => void still(true),
+            },
+            'See-through',
+          ),
+        ),
+      ),
+      h(
+        'section',
+        { class: 'export-part' },
+        h('h3', {}, 'Video'),
+        h(
+          'p',
+          { class: 'meta' },
+          `MP4, ${w * p.scale} × ${fh * p.scale}, ${p.fps} fps, ${p.duration.toFixed(1)} s`,
+        ),
+        h('div', { class: 'row' }, videoBtn),
+        bar,
+      ),
+      status,
+    );
+    d.addEventListener('close', () => abort?.abort());
+  }
+
+  private async openProjects(): Promise<void> {
+    this.commit();
+    await saveProject(this.project);
+    const list = h('ul', { class: 'projects' });
+    const render = async () => {
+      const all = await listProjects();
+      list.replaceChildren(
+        ...all.map((p) =>
+          h(
+            'li',
+            { class: p.id === this.project.id ? 'current' : '' },
+            h(
+              'button',
+              { class: 'project-open', onclick: () => void open(p.id) },
+              h('span', { class: 'p-name' }, p.name || 'Untitled'),
+              h(
+                'span',
+                { class: 'meta' },
+                `${ASPECTS[p.aspect].label.split(' ')[0]} · ${new Date(p.updated).toLocaleString()}`,
+              ),
+            ),
+            h(
+              'button',
+              {
+                class: 'icon-btn',
+                title: 'Duplicate',
+                'aria-label': `Duplicate ${p.name}`,
+                onclick: () => void copy(p),
+              },
+              iconFor('copy'),
+            ),
+            h(
+              'button',
+              {
+                class: 'icon-btn',
+                title: 'Delete',
+                'aria-label': `Delete ${p.name}`,
+                disabled: all.length === 1,
+                onclick: () => void del(p),
+              },
+              iconFor('trash'),
+            ),
+          ),
+        ),
+      );
+    };
+    const open = async (id: string) => {
+      const p = await loadProject(id);
+      if (p) this.load(p, true);
+      d.close();
+    };
+    const copy = async (p: Project) => {
+      await saveProject({
+        ...structuredClone(p),
+        id: uid(),
+        name: `${p.name} copy`,
+        updated: Date.now(),
+      });
+      await saveProject(this.project);
+      await render();
+    };
+    const del = async (p: Project) => {
+      if (!confirm(`Delete “${p.name || 'Untitled'}”?`)) return;
+      await deleteProject(p.id);
+      if (p.id === this.project.id) {
+        const next = (await listProjects())[0];
+        this.load(next, true);
+        await saveProject(next);
+      }
+      await render();
+    };
+    const fresh = async () => {
+      const p = newProject();
+      setAspect(p, this.project.aspect);
+      p.scale = this.project.scale;
+      p.key = this.project.key;
+      await saveProject(p);
+      this.load(p, true);
+      d.close();
+    };
+    const d = this.dialog(
+      'Projects',
+      h(
+        'button',
+        { class: 'btn primary', onclick: () => void fresh() },
+        'New project',
+      ),
+      list,
+    );
+    await render();
+  }
+}
+
+const isTyping = (t: EventTarget | null) =>
+  t instanceof HTMLElement &&
+  (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
+/** Opens the last project, or starts one. */
+export async function start(root: HTMLElement): Promise<Editor> {
+  const id = lastProjectId();
+  let project = id ? await loadProject(id) : undefined;
+  project ??= (await listProjects())[0];
+  if (!project) {
+    project = newProject();
+    await saveProject(project);
+  }
+  const ed = new Editor(root, project);
+  await ed.loadImages();
+  return ed;
+}

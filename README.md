@@ -1,0 +1,57 @@
+# Overlay Maker
+
+Make title overlays on a green screen, as a still image or an animated video, for iMovie and
+other video editors. It runs in the browser (Chrome or Safari on a computer), keeps your
+projects in the browser, and sends nothing anywhere.
+
+## Using it
+
+1. Choose the frame's shape (16:9, 9:16, 1:1, 4:5 or 4:3), its size (1080p or 4K) and the
+   key colour (green, blue or your own).
+2. Add text, boxes, circles, lines, arrows and images. Drag them to move them, drag the
+   handles to resize them, and drag the round handle to turn them. Hold Shift to snap the turn
+   to 15°, and Alt to stop the middle snapping to the frame's centre lines.
+3. On the timeline, drag a layer's bar to move it in time, or its ends to trim it. Give it an
+   effect in and out: fade, slide, pop, grow, wipe or typewriter.
+4. Export a PNG (on the key colour, or see-through) or an MP4 video on the key colour.
+
+### In iMovie
+
+Put the exported overlay above your clip in the timeline. In the video overlay settings,
+choose **Green/Blue Screen**, and iMovie removes the key colour.
+
+Keying removes colours close to the key too: the app marks any colour that's near it. Soft
+shadows and glows don't key cleanly, which is why shadows here are hard-edged.
+
+### Shortcuts
+
+| Key                   | Does                      |
+| --------------------- | ------------------------- |
+| Space                 | Play or pause             |
+| Delete                | Delete the selected layer |
+| Cmd+D                 | Duplicate it              |
+| Arrows (Shift for 10) | Nudge it                  |
+| Cmd+Z, Shift+Cmd+Z    | Undo, redo                |
+| Escape                | Select nothing            |
+| Double-click text     | Edit its words            |
+
+Images can also be dropped on the frame or pasted.
+
+## Developing
+
+```sh
+npm install
+npm run dev      # http://localhost:5173
+npm run check    # what CI runs: types, licenses, unit tests, Playwright
+npm run format   # Prettier
+```
+
+Pushing to `main` runs the tests and publishes the site to GitHub Pages.
+
+- `src/model.ts`: projects and layers. `src/anim.ts`: transitions. `src/render.ts`: drawing.
+- `src/exporter.ts` and `src/mp4.ts`: export. Video is drawn frame by frame and encoded with
+  the browser's H.264 encoder (WebCodecs), then written into an MP4 by our own small writer,
+  so no frame is ever dropped and there are no dependencies.
+- `src/store.ts`: saving (IndexedDB). `src/ui/`: the editor.
+
+See [docs/TESTING.md](docs/TESTING.md) and [docs/LEGAL.md](docs/LEGAL.md).

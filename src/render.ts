@@ -1,0 +1,220 @@
+// Drawing a project onto a canvas: the key colour (or nothing, for a see-through still), then
+// each layer as it is at a moment.
+import { stateAt, type State } from './anim';
+import { frameOf, type Layer, type Project } from './model';
+
+export type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+export type Images = ReadonlyMap<string, CanvasImageSource>;
+
+export interface DrawOptions {
+  /** Seconds, or null for a still with every layer fully shown. */
+  time: number | null;
+  /** The background colour, or null for see-through. */
+  background: string | null;
+  /** Pixels per frame unit. */
+  scale: number;
+}
+
+const FALLBACK = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+
+export const fontOf = (l: Pick<Layer, 'italic' | 'weight' | 'size' | 'font'>) =>
+  `${l.italic ? 'italic ' : ''}${l.weight} ${l.size}px "${l.font.replace(/"/g, '')}", ${FALLBACK}`;
+
+/** Breaks text into lines no wider than `width`, at its own line breaks and between words. */
+export function wrap(
+  measure: (s: string) => number,
+  text: string,
+  width: number,
+): string[] {
+  const out: string[] = [];
+  for (const para of text.split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) {
+      const next = line ? `${line} ${word}` : word;
+      if (!line || measure(next) <= width) {
+        line = next;
+        continue;
+      }
+      out.push(line);
+      line = word;
+    }
+    // A word too long for the line on its own is broken between letters.
+    while (measure(line) > width && Array.from(line).length > 1) {
+      const chars = Array.from(line);
+      let n = chars.length - 1;
+      while (n > 1 && measure(chars.slice(0, n).join('')) > width) n--;
+      out.push(chars.slice(0, n).join(''));
+      line = chars.slice(n).join('');
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+export interface TextLayout {
+  lines: string[];
+  height: number;
+}
+
+export function layoutText(ctx: Ctx, l: Layer): TextLayout {
+  ctx.font = fontOf(l);
+  const lines = wrap(
+    (s) => ctx.measureText(s).width,
+    l.text,
+    Math.max(l.w, l.size * 0.6),
+  );
+  return { lines, height: lines.length * l.size * l.lineHeight };
+}
+
+/** The lines cut to the first `chars` characters, a line break counting as one. */
+export function typed(lines: string[], chars: number): string[] {
+  let left = chars;
+  return lines.map((line) => {
+    const c = Array.from(line);
+    const shown = c.slice(0, Math.max(0, left)).join('');
+    left -= c.length + 1;
+    return shown;
+  });
+}
+
+function drawText(ctx: Ctx, l: Layer, s: State, shadow: () => void) {
+  const { lines, height } = layoutText(ctx, l);
+  const shown = s.chars === Infinity ? lines : typed(lines, s.chars);
+  const lh = l.size * l.lineHeight;
+  ctx.textAlign = l.align;
+  ctx.textBaseline = 'middle';
+  const x = l.align === 'left' ? -l.w / 2 : l.align === 'right' ? l.w / 2 : 0;
+  const y0 = -height / 2 + lh / 2;
+  const outline = l.strokeWidth > 0 && l.stroke;
+  if (outline) {
+    // The outline sits outside the letters: draw it twice as wide, and the letters over it.
+    ctx.lineWidth = l.strokeWidth * 2;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = l.stroke;
+    shadow();
+    shown.forEach((t, i) => ctx.strokeText(t, x, y0 + i * lh));
+    ctx.shadowColor = 'transparent';
+  }
+  if (l.fill) {
+    ctx.fillStyle = l.fill;
+    if (!outline) shadow();
+    shown.forEach((t, i) => ctx.fillText(t, x, y0 + i * lh));
+  }
+}
+
+function drawShape(ctx: Ctx, l: Layer, images: Images, shadow: () => void) {
+  const { w, h } = l;
+  shadow();
+  switch (l.kind) {
+    case 'rect':
+    case 'ellipse': {
+      ctx.beginPath();
+      if (l.kind === 'rect')
+        ctx.roundRect(-w / 2, -h / 2, w, h, Math.min(l.radius, w / 2, h / 2));
+      else ctx.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
+      if (l.fill) {
+        ctx.fillStyle = l.fill;
+        ctx.fill();
+        if (l.strokeWidth > 0) ctx.shadowColor = 'transparent';
+      }
+      if (l.strokeWidth > 0 && l.stroke) {
+        ctx.lineWidth = l.strokeWidth;
+        ctx.strokeStyle = l.stroke;
+        ctx.stroke();
+      }
+      return;
+    }
+    case 'line':
+    case 'arrow': {
+      const t = l.strokeWidth;
+      const head =
+        l.kind === 'arrow' ? Math.min(w * 0.5, Math.max(h * 0.9, t * 2)) : 0;
+      ctx.strokeStyle = ctx.fillStyle = l.stroke;
+      ctx.beginPath();
+      ctx.moveTo(-w / 2 + t / 2, 0);
+      ctx.lineTo(w / 2 - (head ? head * 0.7 : t / 2), 0);
+      ctx.lineWidth = t;
+      ctx.lineCap = 'round';
+      if (t > 0) ctx.stroke();
+      if (head) {
+        if (t > 0) ctx.shadowColor = 'transparent';
+        ctx.beginPath();
+        ctx.moveTo(w / 2, 0);
+        ctx.lineTo(w / 2 - head, -Math.max(h / 2, t));
+        ctx.lineTo(w / 2 - head, Math.max(h / 2, t));
+        ctx.closePath();
+        ctx.fill();
+      }
+      return;
+    }
+    case 'image': {
+      const img = images.get(l.asset);
+      if (img) ctx.drawImage(img, -w / 2, -h / 2, w, h);
+      return;
+    }
+  }
+}
+
+export function drawLayer(
+  ctx: Ctx,
+  l: Layer,
+  s: State,
+  k: number,
+  images: Images,
+): void {
+  if (
+    !s.visible ||
+    s.opacity <= 0 ||
+    s.scale <= 0 ||
+    s.reveal <= 0 ||
+    s.chars <= 0
+  )
+    return;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, l.opacity * s.opacity);
+  ctx.translate((l.x + s.dx) * k, (l.y + s.dy) * k);
+  ctx.rotate((l.rotation * Math.PI) / 180);
+  ctx.scale(k * s.scale, k * s.scale);
+  if (s.reveal < 1) {
+    // Wipes reveal from the left edge, with room for the outline and shadow either side.
+    const m =
+      l.strokeWidth * 2 +
+      (l.shadow ? Math.abs(l.shadowX) + Math.abs(l.shadowY) : 0) +
+      4;
+    ctx.beginPath();
+    ctx.rect(-l.w / 2 - m, -l.h / 2 - m, s.reveal * (l.w + 2 * m), l.h + 2 * m);
+    ctx.clip();
+  }
+  const shadow = () => {
+    if (!l.shadow) return;
+    // Shadow offsets are in pixels, untouched by the turn and scale above.
+    ctx.shadowColor = l.shadowColor;
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = l.shadowX * k * s.scale;
+    ctx.shadowOffsetY = l.shadowY * k * s.scale;
+  };
+  if (l.kind === 'text') drawText(ctx, l, s, shadow);
+  else drawShape(ctx, l, images, shadow);
+  ctx.restore();
+}
+
+/** The whole frame, `scale` pixels per unit. */
+export function drawFrame(
+  ctx: Ctx,
+  project: Project,
+  opts: DrawOptions,
+  images: Images,
+): void {
+  const { w, h } = frameOf(project);
+  const k = opts.scale;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, w * k, h * k);
+  if (opts.background) {
+    ctx.fillStyle = opts.background;
+    ctx.fillRect(0, 0, w * k, h * k);
+  }
+  for (const l of project.layers)
+    drawLayer(ctx, l, stateAt(l, opts.time, { w, h }), k, images);
+  ctx.restore();
+}
