@@ -280,3 +280,71 @@ describe('drawing layers', () => {
     expect(calls.find((c) => c.name === 'fill')?.alpha).toBe(0.25);
   });
 });
+
+describe('video cells', () => {
+  const media = {
+    name: 'bow.mp4',
+    size: 1,
+    duration: 10,
+    width: 1920,
+    height: 1080,
+  };
+  const cell = (over: Partial<Layer> = {}) =>
+    layer('video', { id: 'v', w: 500, h: 500, media, radius: 20, ...over });
+
+  it('fill, then the frame cropped to fill the cell, clipped to its corners', () => {
+    const { ctx, calls } = fakeCtx();
+    const l = cell();
+    const frame = {} as CanvasImageSource;
+    drawLayer(ctx, l, stateAt(l, null, FRAME), 1, new Map([['v', frame]]));
+    const names = calls.map((c) => c.name);
+    expect(names.indexOf('fill')).toBeLessThan(names.indexOf('drawImage'));
+    expect(names.indexOf('clip')).toBeLessThan(names.indexOf('drawImage'));
+    expect(calls.find((c) => c.name === 'roundRect')?.args[4]).toBe(20);
+    expect(calls.find((c) => c.name === 'drawImage')?.args).toEqual([
+      frame,
+      420,
+      0,
+      1080,
+      1080,
+      -250,
+      -250,
+      500,
+      500,
+    ]);
+  });
+
+  it('show only the fill until there’s a frame', () => {
+    const { ctx, names } = fakeCtx();
+    const l = cell();
+    drawLayer(ctx, l, stateAt(l, null, FRAME), 1, new Map());
+    expect(names()).toContain('fill');
+    expect(names()).not.toContain('drawImage');
+    const none = fakeCtx();
+    const empty = cell({ media: null });
+    drawLayer(
+      none.ctx,
+      empty,
+      stateAt(empty, null, FRAME),
+      1,
+      new Map([['v', {} as CanvasImageSource]]),
+    );
+    expect(none.names()).not.toContain('drawImage');
+  });
+
+  it('draw a border over the clip, and no fill when there’s none', () => {
+    const { ctx, calls, names } = fakeCtx();
+    const l = cell({ fill: '', strokeWidth: 6, stroke: '#ffffff' });
+    drawLayer(
+      ctx,
+      l,
+      stateAt(l, null, FRAME),
+      1,
+      new Map([['v', {} as CanvasImageSource]]),
+    );
+    expect(names()).not.toContain('fill');
+    const stroke = calls.find((c) => c.name === 'stroke')!;
+    expect(calls.indexOf(stroke)).toBeGreaterThan(names().indexOf('drawImage'));
+    expect(stroke.stroke).toBe('#ffffff');
+  });
+});

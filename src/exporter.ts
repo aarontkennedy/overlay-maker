@@ -84,6 +84,8 @@ export async function exportMp4(
   images: Images,
   onProgress: (done: number) => void,
   signal?: AbortSignal,
+  /** Gets each frame ready before it's drawn: finds each video's frame for that moment. */
+  beforeFrame?: (t: number) => Promise<void>,
 ): Promise<Blob> {
   const { w, h } = frameOf(project);
   const width = w * project.scale;
@@ -125,18 +127,23 @@ export async function exportMp4(
     for (let i = 0; i < total; i++) {
       if (signal?.aborted) throw new Cancelled();
       if (failure) throw failure;
+      if (beforeFrame) await beforeFrame(i / fps);
       drawFrame(
         ctx,
         project,
         { time: i / fps, background: project.key, scale: project.scale },
         images,
       );
-      const frame = new VideoFrame(canvas, {
+      // A snapshot of the finished drawing: Safari can otherwise encode the canvas before
+      // its latest drawing has landed, a frame or two behind.
+      const bitmap = await createImageBitmap(canvas);
+      const frame = new VideoFrame(bitmap, {
         timestamp: Math.round((i * 1e6) / fps),
         duration: Math.round(1e6 / fps),
       });
       encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
       frame.close();
+      bitmap.close();
       // Let the encoder catch up, and the page show progress.
       while (encoder.encodeQueueSize > 4)
         await new Promise((r) => setTimeout(r, 1));

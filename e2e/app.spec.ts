@@ -275,3 +275,176 @@ test('templates are added beside work already there', async ({ page }) => {
     'text',
   ]);
 });
+
+/** Whether this test browser can play H.264 (Linux test browsers can't). */
+const canPlay = (page: Page) =>
+  page.evaluate(
+    () =>
+      document
+        .createElement('video')
+        .canPlayType('video/mp4; codecs="avc1.42E01E"') !== '',
+  );
+
+test('grid: a quadrant layout makes four empty cells in a group', async ({
+  page,
+}) => {
+  await page.getByRole('button', { name: 'Grid' }).click();
+  await page.getByLabel('Background').selectOption('#000000');
+  await page.locator('[data-layout=quad]').click();
+  const cells = await page.evaluate(() =>
+    window.editor.project.layers.map((l) => ({
+      kind: l.kind,
+      group: (l as unknown as { group: string }).group,
+    })),
+  );
+  expect(cells).toHaveLength(4);
+  expect(cells.every((c) => c.kind === 'video')).toBe(true);
+  expect(new Set(cells.map((c) => c.group)).size).toBe(1);
+  await expect(page.getByLabel('Key colour', { exact: true })).toHaveValue(
+    'custom',
+  );
+  await expect(page.locator('.panel')).toContainText('No video');
+});
+
+test('grid: four clips, each from its own point, export frame for frame', async ({
+  page,
+}) => {
+  test.skip(!(await canPlay(page)), 'This test browser can’t play H.264.');
+  await page.getByRole('button', { name: 'Grid' }).click();
+  await page.locator('[data-layout=quad]').click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page
+      .locator('.tools')
+      .getByRole('button', { name: 'Video', exact: true })
+      .click(),
+  ]);
+  const clip = 'e2e/fixtures/frames.mp4';
+  await chooser.setFiles([clip, clip, clip, clip]);
+  await page.waitForFunction(
+    () =>
+      window.editor.project.layers.filter(
+        (l) => (l as unknown as { media: unknown }).media,
+      ).length === 4,
+  );
+  // The 3-second clips fit in the 5-second video, so it stays that long.
+  await expect(page.getByLabel('Length in seconds')).toHaveValue('5');
+  await expect(page.locator('.panel')).toContainText(
+    'frames.mp4 · 640×360 · 3.0 s',
+  );
+
+  // Start each cell 0, 10, 20 and 40 frames in, and keep the video to a second.
+  await page.evaluate(() => {
+    const vs = window.editor.project.layers as unknown as {
+      clipIn: number;
+      end: number;
+    }[];
+    [0, 10, 20, 40].forEach((f, i) => (vs[i].clipIn = f / 30));
+    for (const v of vs) v.end = 1;
+    (
+      window.editor as unknown as { project: { duration: number } }
+    ).project.duration = 1;
+  });
+  await page.getByLabel('Starts in clip').first().focus();
+  await page.getByRole('button', { name: 'On a frame' }).click();
+  await page.getByRole('button', { name: 'Back a frame' }).click();
+
+  const canEncode = await page.evaluate(async () => {
+    if (typeof VideoEncoder === 'undefined') return false;
+    const r = await VideoEncoder.isConfigSupported({
+      codec: 'avc1.42e028',
+      width: 1920,
+      height: 1080,
+      avc: { format: 'avc' },
+    }).catch(() => ({ supported: false }));
+    return !!r.supported;
+  });
+  test.skip(!canEncode, 'This test browser has no H.264 encoder.');
+  await page.getByRole('button', { name: 'Export' }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 60_000 }),
+    page.locator('[data-action=video]').click(),
+  ]);
+  const path = await download.path();
+  expect(path).toBeTruthy();
+
+  // Check the frames in each quadrant: each test clip frame shows its number in binary as
+  // seven black or white squares.
+  const bytes = await download.createReadStream().then(
+    (s) =>
+      new Promise<number[]>((resolve) => {
+        const out: number[] = [];
+        s.on('data', (c: Uint8Array) => {
+          for (const b of c) out.push(b);
+        });
+        s.on('end', () => resolve(out));
+      }),
+  );
+  const seen = await page.evaluate(async (data) => {
+    const v = document.createElement('video');
+    v.muted = true;
+    v.src = URL.createObjectURL(
+      new Blob([Uint8Array.from(data)], { type: 'video/mp4' }),
+    );
+    await new Promise((r) => (v.onloadeddata = r));
+    const c = document.createElement('canvas');
+    c.width = 1920;
+    c.height = 1080;
+    const x = c.getContext('2d', { willReadFrequently: true })!;
+    const k = 942 / 640;
+    const which = (left: number, top: number) => {
+      let n = 0;
+      for (let bit = 0; bit < 7; bit++) {
+        const [r, g, b] = x.getImageData(
+          Math.round(left + (50 + bit * 80) * k),
+          Math.round(top + 47.3 * k),
+          1,
+          1,
+        ).data;
+        if (r + g + b > 384) n |= 1 << bit;
+      }
+      return n;
+    };
+    const rows: number[][] = [];
+    for (const f of [0, 1, 15, 29]) {
+      v.currentTime = (f + 0.5) / 30;
+      await new Promise((r) => (v.onseeked = r));
+      x.drawImage(v, 0, 0, 1920, 1080);
+      rows.push([
+        which(12, 12),
+        which(966, 12),
+        which(12, 546),
+        which(966, 546),
+      ]);
+    }
+    return rows;
+  }, bytes);
+  expect(seen).toEqual([0, 1, 15, 29].map((f) => [f, f + 10, f + 20, f + 40]));
+});
+
+test('grid: clips are still there after reloading', async ({ page }) => {
+  test.skip(!(await canPlay(page)), 'This test browser can’t play H.264.');
+  // Test browsers run private sessions, and WebKit's have no private file storage.
+  const storage = await page.evaluate(() =>
+    navigator.storage.getDirectory().then(
+      () => true,
+      () => false,
+    ),
+  );
+  test.skip(!storage, 'This test browser has no private file storage.');
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page
+      .locator('.tools')
+      .getByRole('button', { name: 'Video', exact: true })
+      .click(),
+  ]);
+  await chooser.setFiles('e2e/fixtures/frames.mp4');
+  await expect(page.locator('.panel')).toContainText('frames.mp4');
+  await page.waitForTimeout(700);
+  await page.reload();
+  await page.waitForFunction(() => !!window.editor);
+  await page.locator('.name-btn', { hasText: 'frames' }).click();
+  await expect(page.locator('.panel')).toContainText('frames.mp4 · 640×360');
+  await expect(page.locator('.panel')).not.toContainText('Missing');
+});

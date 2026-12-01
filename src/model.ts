@@ -20,7 +20,18 @@ export const KEYS = [
   { name: 'Blue', value: '#0000ff' },
 ] as const;
 
-export type Kind = 'text' | 'rect' | 'ellipse' | 'line' | 'arrow' | 'image';
+export type Kind =
+  'text' | 'rect' | 'ellipse' | 'line' | 'arrow' | 'image' | 'video';
+
+/** A video file a layer plays: what it is, to find it again, and its size and length. */
+export interface Media {
+  name: string;
+  size: number;
+  /** Seconds. */
+  duration: number;
+  width: number;
+  height: number;
+}
 
 export const EFFECTS = {
   none: 'None',
@@ -87,6 +98,13 @@ export interface Layer {
   asset: string;
   /** Layers with the same group move together on the frame ('' for none). */
   group: string;
+  /** Video: the file, the point in it shown at the layer's start (seconds), and how it fills
+   * its box (zoom 1 or more, pan -1 to 1 across and down). */
+  media: Media | null;
+  clipIn: number;
+  zoom: number;
+  panX: number;
+  panY: number;
   /** Seconds from the start of the video. */
   start: number;
   end: number;
@@ -119,6 +137,7 @@ const NAMES: Record<Kind, string> = {
   line: 'Line',
   arrow: 'Arrow',
   image: 'Image',
+  video: 'Video',
 };
 
 /** A new layer of a kind, in the middle of the frame, showing for the whole video. */
@@ -152,6 +171,11 @@ export function newLayer(kind: Kind, project: Project): Layer {
     lineHeight: 1.15,
     asset: '',
     group: '',
+    media: null,
+    clipIn: 0,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
     start: 0,
     end: project.duration,
     enter: { effect: 'fade', duration: 0.5, ease: 'ease-out' },
@@ -175,6 +199,19 @@ export function newLayer(kind: Kind, project: Project): Layer {
         enter: { ...base.enter },
         exit: { ...base.exit },
       };
+    case 'video': {
+      // Fills the frame, cutting in and out; the dark fill shows until it has a clip.
+      const { w, h } = frameOf(project);
+      return {
+        ...base,
+        w,
+        h,
+        fill: '#1d2027',
+        stroke: '#ffffff',
+        enter: { effect: 'none', duration: 0.5, ease: 'ease-out' },
+        exit: { effect: 'none', duration: 0.5, ease: 'ease-out' },
+      };
+    }
   }
 }
 

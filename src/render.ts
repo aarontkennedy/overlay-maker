@@ -1,9 +1,11 @@
 // Drawing a project onto a canvas: the key colour (or nothing, for a see-through still), then
 // each layer as it is at a moment.
 import { stateAt, type State } from './anim';
+import { cover } from './grid';
 import { frameOf, type Layer, type Project } from './model';
 
 export type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+/** What to draw for images (by their asset id) and videos (by their layer id, this moment's frame). */
 export type Images = ReadonlyMap<string, CanvasImageSource>;
 
 export interface DrawOptions {
@@ -150,6 +152,38 @@ function drawShape(ctx: Ctx, l: Layer, images: Images, shadow: () => void) {
     case 'image': {
       const img = images.get(l.asset);
       if (img) ctx.drawImage(img, -w / 2, -h / 2, w, h);
+      return;
+    }
+    case 'video': {
+      // A cell: its fill, the clip cropped to fill it, then its border.
+      ctx.beginPath();
+      ctx.roundRect(-w / 2, -h / 2, w, h, Math.min(l.radius, w / 2, h / 2));
+      if (l.fill) {
+        ctx.fillStyle = l.fill;
+        ctx.fill();
+      }
+      ctx.shadowColor = 'transparent';
+      const frame = images.get(l.id);
+      if (frame && l.media) {
+        const c = cover(
+          l.media.width,
+          l.media.height,
+          w,
+          h,
+          l.zoom,
+          l.panX,
+          l.panY,
+        );
+        ctx.save();
+        ctx.clip();
+        ctx.drawImage(frame, c.sx, c.sy, c.sw, c.sh, -w / 2, -h / 2, w, h);
+        ctx.restore();
+      }
+      if (l.strokeWidth > 0 && l.stroke) {
+        ctx.lineWidth = l.strokeWidth;
+        ctx.strokeStyle = l.stroke;
+        ctx.stroke();
+      }
       return;
     }
   }

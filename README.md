@@ -17,6 +17,20 @@ projects in the browser, and sends nothing anywhere.
    effect in and out: fade, slide, pop, grow, wipe or typewriter.
 4. Export a PNG (on the key colour, or see-through) or an MP4 video on the key colour.
 
+### Several clips at once
+
+**Grid** lays out video cells: side by side, stacked, one big and two small, four quadrants, or
+picture in picture, with a gap and a background colour. Drop clips on the frame (or use
+**Video**) to fill the empty cells in order, or drop one on a cell to put it there. For each
+cell, **Starts in clip** (with a frame back or on) lines the clips up, and **Zoom** and **Pan**
+choose the part that fills the cell. Text and templates go on top as usual. The export is a
+silent MP4: add sound or music in iMovie.
+
+Exports are frame-exact: each clip's frames are decoded in order (WebCodecs), or sought one
+by one where a browser can't decode a clip that way. Clips are kept in the browser's private
+file storage, so they're there next time; if a browser can't keep one, its cell offers
+**Find video…**.
+
 ### In iMovie
 
 Put the exported overlay above your clip in the timeline. In the video overlay settings,
@@ -54,6 +68,9 @@ Pushing to `main` runs the tests and publishes the site to GitHub Pages.
 - `src/exporter.ts` and `src/mp4.ts`: export. Video is drawn frame by frame and encoded with
   the browser's H.264 encoder (WebCodecs), then written into an MP4 by our own small writer,
   so no frame is ever dropped and there are no dependencies.
+- `src/grid.ts`: layouts, and cropping a clip to fill a cell. `src/demux.ts`: reading an MP4
+  or MOV's index (H.264 and HEVC, edit lists, turned phone clips). `src/ui/decoder.ts` and
+  `src/ui/videos.ts`: decoding clips for export, playing them in the preview, and keeping them.
 - `src/store.ts`: saving (IndexedDB). `src/ui/`: the editor.
 
 See [docs/TESTING.md](docs/TESTING.md) and [docs/LEGAL.md](docs/LEGAL.md).

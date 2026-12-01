@@ -70,6 +70,7 @@ function fakeEncoder(
     }
   }
   vi.stubGlobal('VideoEncoder', Encoder);
+  vi.stubGlobal('createImageBitmap', async () => ({ close() {} }));
   vi.stubGlobal(
     'VideoFrame',
     class {
@@ -156,6 +157,21 @@ describe('video', () => {
     expect(new TextDecoder().decode(head.slice(4, 8))).toBe('ftyp');
     expect(progress.at(-1)).toBe(1);
     expect(progress[0]).toBe(0);
+  });
+
+  it('gets each frame ready, in order, before drawing it', async () => {
+    fakeEncoder(() => true);
+    const times: number[] = [];
+    await exportMp4(
+      { ...newProject(), duration: 0.2 },
+      new Map(),
+      () => {},
+      undefined,
+      async (t) => {
+        times.push(t);
+      },
+    );
+    expect(times).toEqual([0, 1 / 30, 2 / 30, 3 / 30, 4 / 30, 5 / 30]);
   });
 
   it('stops when cancelled', async () => {

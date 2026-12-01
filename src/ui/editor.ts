@@ -12,6 +12,7 @@ import {
   type Handle,
   type Point,
 } from '../geometry';
+import { GAPS, LAYOUTS, layout, type LayoutId } from '../grid';
 import { History } from '../history';
 import {
   ASPECTS,
@@ -23,6 +24,7 @@ import {
   newLayer,
   newProject,
   setAspect,
+  setDuration,
   uid,
   type AspectId,
   type Kind,
@@ -48,6 +50,7 @@ import {
 } from '../store';
 import { h, iconFor } from './dom';
 import { buildPanel } from './panel';
+import { Videos, forgetUnused } from './videos';
 import { buildTimeline } from './timeline';
 
 const TOOLS: { kind: Kind; label: string }[] = [
@@ -57,6 +60,7 @@ const TOOLS: { kind: Kind; label: string }[] = [
   { kind: 'line', label: 'Line' },
   { kind: 'arrow', label: 'Arrow' },
   { kind: 'image', label: 'Image' },
+  { kind: 'video', label: 'Video' },
 ];
 
 async function loadImage(
@@ -83,10 +87,9 @@ export class Editor {
   selected: string | null = null;
   time = 0;
   playing = false;
-  images = new Map<
-    string,
-    CanvasImageSource & { width: number; height: number }
-  >();
+  /** Images by asset id, and each video layer's current frame by layer id. */
+  images = new Map<string, CanvasImageSource>();
+  videos = new Videos(() => this.draw());
   history: History<Project>;
 
   readonly root: HTMLElement;
@@ -143,6 +146,14 @@ export class Editor {
     multiple: true,
     hidden: true,
   });
+  private videoInput = h('input', {
+    type: 'file',
+    accept: 'video/*',
+    multiple: true,
+    hidden: true,
+  });
+  /** The video layer a chosen file goes to (or none, to fill empty cells). */
+  private videoTarget: string | null = null;
   private css = 1; // CSS pixels per frame unit
   private drag: Drag | null = null;
   private guides = { x: false, y: false };
@@ -242,6 +253,7 @@ export class Editor {
   }
 
   async loadImages(): Promise<void> {
+    await this.videos.restore(this.project);
     for (const l of this.project.layers) {
       if (l.kind !== 'image' || !l.asset || this.images.has(l.asset)) continue;
       const blob = await loadAsset(l.asset);
@@ -289,6 +301,10 @@ export class Editor {
       this.fileInput.click();
       return;
     }
+    if (kind === 'video') {
+      this.chooseVideo(null);
+      return;
+    }
     const l = newLayer(kind, this.project);
     this.insert(l);
   }
@@ -328,6 +344,74 @@ export class Editor {
     l.asset = id;
     l.name = name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Image';
     this.insert(l);
+  }
+
+  /** Asks for video files: for one layer, or to fill the empty cells. */
+  chooseVideo(layerId: string | null): void {
+    this.videoTarget = layerId;
+    this.videoInput.click();
+  }
+
+  /** Puts a clip in a video layer, and lengthens the video to show it if need be. */
+  async setVideo(l: Layer, file: File): Promise<void> {
+    let got;
+    try {
+      got = await this.videos.add(file);
+    } catch {
+      alert(`“${file.name}” couldn’t be opened as a video.`);
+      return;
+    }
+    l.asset = got.asset;
+    l.media = got.media;
+    l.clipIn = 0;
+    l.name = file.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Video';
+    const length = Math.min(600, Math.round(got.media.duration * 10) / 10);
+    if (length > this.project.duration) setDuration(this.project, length);
+    l.end = Math.min(this.project.duration, l.start + got.media.duration);
+    this.changed({ structure: true });
+  }
+
+  /**
+   * Places video files: one dropped on a cell goes in it; otherwise they fill the empty cells
+   * in order, and any left over get a cell of their own filling the frame.
+   */
+  async placeVideos(files: File[], target?: Layer): Promise<void> {
+    if (!files.length) return;
+    if (target) {
+      await this.setVideo(target, files[0]);
+      files = files.slice(1);
+    }
+    const empty = this.project.layers.filter(
+      (l) => l.kind === 'video' && !l.media,
+    );
+    for (const f of files) {
+      let l = empty.shift();
+      if (!l) {
+        l = newLayer('video', this.project);
+        this.project.layers.push(l);
+      }
+      await this.setVideo(l, f);
+      this.selected = l.id;
+    }
+    this.changed({ structure: true });
+  }
+
+  /** Adds a layout's cells, empty and grouped, behind everything else. */
+  addGrid(id: LayoutId, gap: number, background: string | null): void {
+    const group = uid();
+    const cells = layout(id, this.frame, gap).map((c, i) => ({
+      ...newLayer('video', this.project),
+      ...c,
+      name: `Video ${i + 1}`,
+      group,
+      radius: gap ? 8 : 0,
+    }));
+    if (isUntouched(this.project)) this.project.layers = [];
+    this.project.layers.unshift(...cells);
+    if (background) this.project.key = background;
+    this.selected = cells[0].id;
+    this.syncTop();
+    this.changed({ structure: true });
   }
 
   remove(id = this.selected): void {
@@ -384,6 +468,7 @@ export class Editor {
       requestAnimationFrame(this.tick);
     }
     this.timeline.update();
+    this.draw();
   }
 
   private tick = (now: number) => {
@@ -418,6 +503,7 @@ export class Editor {
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
     const k = this.canvas.width / this.frame.w;
+    this.videos.sync(this.project, this.time, this.playing, this.images);
     drawFrame(
       ctx,
       this.project,
@@ -600,6 +686,14 @@ export class Editor {
         await this.addImage(f, f.name);
       this.fileInput.value = '';
     });
+    this.videoInput.addEventListener('change', async () => {
+      const files = Array.from(this.videoInput.files ?? []);
+      this.videoInput.value = '';
+      const target = this.videoTarget
+        ? this.layer(this.videoTarget)
+        : undefined;
+      await this.placeVideos(files, target);
+    });
     return h(
       'nav',
       { class: 'tools', 'aria-label': 'Add' },
@@ -608,6 +702,12 @@ export class Editor {
         { class: 'tool', onclick: () => this.openTemplates() },
         iconFor('templates'),
         h('span', {}, 'Templates'),
+      ),
+      h(
+        'button',
+        { class: 'tool', onclick: () => this.openGrid() },
+        iconFor('grid'),
+        h('span', {}, 'Grid'),
       ),
       h('hr'),
       ...TOOLS.map((t) =>
@@ -623,6 +723,7 @@ export class Editor {
         ),
       ),
       this.fileInput,
+      this.videoInput,
     );
   }
 
@@ -654,9 +755,19 @@ export class Editor {
     this.stageEl.addEventListener('drop', async (e) => {
       e.preventDefault();
       this.stageEl.classList.remove('drop');
-      for (const f of Array.from(e.dataTransfer?.files ?? []))
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      const videos = files.filter(
+        (f) => f.type.startsWith('video/') || /\.(mov|mp4|m4v)$/i.test(f.name),
+      );
+      for (const f of files)
         if (f.type.startsWith('image/') || /\.svg$/i.test(f.name))
           await this.addImage(f, f.name);
+      // A clip dropped on a cell goes in that cell.
+      const under = hit(this.project.layers, this.point(e));
+      await this.placeVideos(
+        videos,
+        under?.kind === 'video' ? under : undefined,
+      );
     });
     document.addEventListener('paste', async (e) => {
       if (isTyping(e.target)) return;
@@ -804,6 +915,95 @@ export class Editor {
 
   // Dialogs
 
+  private openGrid(): void {
+    this.commit();
+    const { w, h: fh } = this.frame;
+    let gap = 12;
+    let background: string | null = '#000000';
+    const gapSel = h(
+      'select',
+      { 'aria-label': 'Gap' },
+      ...Object.entries(GAPS).map(([v, label]) =>
+        h('option', { value: v, selected: Number(v) === gap }, label),
+      ),
+    );
+    gapSel.addEventListener('change', () => {
+      gap = Number(gapSel.value);
+      draw();
+    });
+    const bgSel = h(
+      'select',
+      { 'aria-label': 'Background' },
+      h('option', { value: '#000000' }, 'Black'),
+      h('option', { value: '#ffffff' }, 'White'),
+      h('option', { value: '' }, 'Key colour'),
+    );
+    bgSel.addEventListener('change', () => {
+      background = bgSel.value || null;
+      draw();
+    });
+    const k = 200 / Math.max(w, fh);
+    const cards = (Object.keys(LAYOUTS) as LayoutId[]).map((id) => {
+      const canvas = h('canvas', {
+        width: Math.round(w * k * 2),
+        height: Math.round(fh * k * 2),
+      });
+      canvas.style.aspectRatio = `${w} / ${fh}`;
+      return {
+        id,
+        canvas,
+        el: h(
+          'button',
+          {
+            class: 'tpl',
+            'data-layout': id,
+            onclick: () => {
+              this.addGrid(id, gap, background);
+              d.close();
+            },
+          },
+          canvas,
+          h('span', {}, LAYOUTS[id]),
+        ),
+      };
+    });
+    const draw = () => {
+      for (const c of cards) {
+        const ctx = c.canvas.getContext('2d');
+        if (!ctx) continue;
+        ctx.setTransform(k * 2, 0, 0, k * 2, 0, 0);
+        ctx.fillStyle = background ?? this.project.key;
+        ctx.fillRect(0, 0, w, fh);
+        layout(c.id, this.frame, gap).forEach((cell, i) => {
+          ctx.fillStyle = ['#3d6fb6', '#c7663a', '#4e8f5a', '#8a5bb0'][i % 4];
+          ctx.fillRect(
+            cell.x - cell.w / 2,
+            cell.y - cell.h / 2,
+            cell.w,
+            cell.h,
+          );
+        });
+      }
+    };
+    draw();
+    const d = this.dialog(
+      'Grid',
+      h(
+        'div',
+        { class: 'row grid-options' },
+        h('label', { class: 'field inline' }, h('span', {}, 'Gap'), gapSel),
+        h(
+          'label',
+          { class: 'field inline' },
+          h('span', {}, 'Background'),
+          bgSel,
+        ),
+      ),
+      h('div', { class: 'tpl-grid' }, ...cards.map((c) => c.el)),
+    );
+    d.classList.add('wide');
+  }
+
   private openTemplates(): void {
     this.commit();
     const { w, h: fh } = this.frame;
@@ -883,6 +1083,7 @@ export class Editor {
     const p = this.project;
     const { w, h: fh } = this.frame;
     const name = fileName(p.name);
+    const missing = this.videos.missing(p);
     const status = h('p', { class: 'status', role: 'status' });
     const bar = h('progress', { max: 1, value: 0, hidden: true });
     const still = async (transparent: boolean) => {
@@ -905,12 +1106,17 @@ export class Editor {
       videoBtn.textContent = 'Cancel';
       bar.hidden = false;
       status.textContent = 'Making video…';
+      // Its own players and frames, so the preview carries on undisturbed.
+      const frames = new Map(this.images);
+      let clips: Awaited<ReturnType<Videos['forExport']>> | null = null;
       try {
+        clips = await this.videos.forExport(p, frames);
         const blob = await exportMp4(
           p,
-          this.images,
+          frames,
           (f) => (bar.value = f),
           abort.signal,
+          clips.prepare,
         );
         download(blob, `${name}.mp4`);
         status.textContent = 'Saved to Downloads.';
@@ -922,6 +1128,7 @@ export class Editor {
               ? err.message
               : String(err);
       } finally {
+        clips?.close();
         abort = null;
         bar.hidden = true;
         videoBtn.textContent = 'Make video';
@@ -934,6 +1141,13 @@ export class Editor {
         { class: 'export-part' },
         h('h3', {}, 'Still image'),
         h('p', { class: 'meta' }, `PNG, ${w * p.scale} × ${fh * p.scale}`),
+        missing.length
+          ? h(
+              'p',
+              { class: 'warn' },
+              `Missing ${missing.length === 1 ? 'video' : 'videos'}: ${missing.map((l) => l.media!.name).join(', ')}`,
+            )
+          : null,
         h(
           'div',
           { class: 'row' },
@@ -1038,6 +1252,7 @@ export class Editor {
     const del = async (p: Project) => {
       if (!confirm(`Delete “${p.name || 'Untitled'}”?`)) return;
       await deleteProject(p.id);
+      void forgetUnused(Videos.used(await listProjects()));
       if (p.id === this.project.id) {
         const next = (await listProjects())[0];
         this.load(next, true);

@@ -821,3 +821,34 @@ progress {
 .tpl span {
   font-size: 13px;
 }
+
+/* Video cells */
+
+.clip-file {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.clip-file span {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.clip-in {
+  align-items: end;
+}
+
+.frame-step {
+  display: flex;
+  gap: 6px;
+}
+
+.frame-step .btn {
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.grid-options {
+  margin-bottom: 14px;
+}

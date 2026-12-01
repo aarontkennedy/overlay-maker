@@ -134,3 +134,32 @@ describe('file names', () => {
     expect(fileName('  ')).toBe('overlay');
   });
 });
+
+describe('video layers', () => {
+  it('fill the frame, cut in and out, and wait for a clip', () => {
+    const p = newProject();
+    setAspect(p, '9:16');
+    const v = newLayer('video', p);
+    expect(v).toMatchObject({
+      x: 540,
+      y: 960,
+      w: 1080,
+      h: 1920,
+      media: null,
+      clipIn: 0,
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+    });
+    expect(v.enter.effect).toBe('none');
+    expect(v.exit.effect).toBe('none');
+  });
+
+  it('older saves gain the video settings', () => {
+    const p = upgrade({
+      ...newProject(),
+      layers: [{ id: 'a', kind: 'rect' }],
+    } as unknown as Project);
+    expect(p.layers[0]).toMatchObject({ media: null, clipIn: 0, zoom: 1 });
+  });
+});

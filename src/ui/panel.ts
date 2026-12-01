@@ -284,6 +284,98 @@ export function buildPanel(ed: Editor, el: HTMLElement) {
         false,
       ),
     ];
+    if (l.kind === 'video') {
+      const fps = ed.project.fps;
+      const step = (by: number) => () => {
+        l.clipIn = Math.max(0, Math.round((l.clipIn + by / fps) * 1000) / 1000);
+        ed.changed();
+      };
+      const missing = !!l.media && !ed.videos.has(l);
+      parts.push(
+        section(
+          'Video',
+          h(
+            'div',
+            { class: 'clip-file' },
+            h(
+              'span',
+              { class: missing ? 'warn' : 'meta' },
+              l.media
+                ? `${missing ? 'Missing: ' : ''}${l.media.name} · ${l.media.width}×${l.media.height} · ${l.media.duration.toFixed(1)} s`
+                : 'No video',
+            ),
+            h(
+              'button',
+              { class: 'btn', onclick: () => ed.chooseVideo(l.id) },
+              l.media
+                ? missing
+                  ? 'Find video…'
+                  : 'Replace…'
+                : 'Choose video…',
+            ),
+          ),
+          h(
+            'div',
+            { class: 'grid2 clip-in' },
+            num(
+              'Starts in clip',
+              () => l.clipIn,
+              (n) => (l.clipIn = n),
+              { step: 0.1, min: 0, max: l.media?.duration ?? 0, unit: 's' },
+            ),
+            h(
+              'div',
+              { class: 'field' },
+              h('span', {}, 'Frame'),
+              h(
+                'div',
+                { class: 'frame-step' },
+                h(
+                  'button',
+                  {
+                    class: 'btn',
+                    title: 'Back a frame',
+                    'aria-label': 'Back a frame',
+                    onclick: step(-1),
+                  },
+                  '−1',
+                ),
+                h(
+                  'button',
+                  {
+                    class: 'btn',
+                    title: 'On a frame',
+                    'aria-label': 'On a frame',
+                    onclick: step(1),
+                  },
+                  '+1',
+                ),
+              ),
+            ),
+          ),
+          num(
+            'Zoom',
+            () => Math.round(l.zoom * 100),
+            (n) => (l.zoom = n / 100),
+            { min: 100, max: 400, step: 5, unit: '%' },
+          ),
+          grid(
+            num(
+              'Pan across',
+              () => Math.round(l.panX * 100),
+              (n) => (l.panX = n / 100),
+              { min: -100, max: 100, step: 5, unit: '%' },
+            ),
+            num(
+              'Pan down',
+              () => Math.round(l.panY * 100),
+              (n) => (l.panY = n / 100),
+              { min: -100, max: 100, step: 5, unit: '%' },
+            ),
+          ),
+        ),
+      );
+    }
     if (isText) {
       parts.push(
         section(
@@ -388,7 +480,7 @@ export function buildPanel(ed: Editor, el: HTMLElement) {
           { min: 0, max: 200 },
         ),
       );
-      if (l.kind === 'rect')
+      if (l.kind === 'rect' || l.kind === 'video')
         look.push(
           num(
             'Corners',
