@@ -221,3 +221,57 @@ test('export a video', async ({ page }) => {
   expect(mp4.suggestedFilename()).toBe('Untitled.mp4');
   await expect(page.locator('.status')).toHaveText('Saved to Downloads.');
 });
+
+test('templates: add one, move it as a group, then ungroup', async ({
+  page,
+}) => {
+  await page.getByRole('button', { name: 'Templates' }).click();
+  await expect(page.locator('.tpl')).toHaveCount(14);
+  await page.locator('[data-template=place-left]').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // It replaces the untouched starting title.
+  await expect(page.locator('.tl-name')).toHaveText([
+    'Region',
+    'Place',
+    'Stripe',
+    'Bar',
+  ]);
+  await expect(page.getByLabel('Words')).toHaveValue('Lake of Two Rivers');
+
+  const before = await layers(page);
+  const c = await centreOf(page, 2);
+  await page.mouse.move(c.x, c.y);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 60, c.y - 80, { steps: 5 });
+  await page.mouse.up();
+  const after = await layers(page);
+  const dx = after[0].x - before[0].x;
+  const dy = after[0].y - before[0].y;
+  expect(dx).toBeGreaterThan(50);
+  for (let i = 1; i < 4; i++) {
+    expect(after[i].x - before[i].x).toBeCloseTo(dx, 0);
+    expect(after[i].y - before[i].y).toBeCloseTo(dy, 0);
+  }
+
+  await page.getByRole('button', { name: 'Ungroup' }).click();
+  await page.mouse.move(c.x + 60, c.y - 80);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 160, c.y - 80, { steps: 5 });
+  await page.mouse.up();
+  const apart = await layers(page);
+  expect(apart[2].x - after[2].x).toBeGreaterThan(50);
+  expect(apart[0].x).toBe(after[0].x);
+});
+
+test('templates are added beside work already there', async ({ page }) => {
+  await page.locator('.tools').getByRole('button', { name: 'Box' }).click();
+  await page.getByRole('button', { name: 'Templates' }).click();
+  await page.locator('[data-template=portage]').click();
+  expect((await layers(page)).map((l) => l.kind)).toEqual([
+    'text',
+    'rect',
+    'rect',
+    'text',
+    'text',
+  ]);
+});

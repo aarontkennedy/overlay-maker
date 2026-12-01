@@ -85,6 +85,8 @@ export interface Layer {
   lineHeight: number;
   /** The image's id in the store. */
   asset: string;
+  /** Layers with the same group move together on the frame ('' for none). */
+  group: string;
   /** Seconds from the start of the video. */
   start: number;
   end: number;
@@ -149,6 +151,7 @@ export function newLayer(kind: Kind, project: Project): Layer {
     align: 'center',
     lineHeight: 1.15,
     asset: '',
+    group: '',
     start: 0,
     end: project.duration,
     enter: { effect: 'fade', duration: 0.5, ease: 'ease-out' },
@@ -214,11 +217,12 @@ export function setDuration(project: Project, seconds: number): void {
   project.duration = d;
 }
 
-/** A copy of a layer, a little down and to the right. */
+/** A copy of a layer, a little down and to the right, on its own. */
 export function duplicateLayer(l: Layer): Layer {
   return {
     ...structuredClone(l),
     id: uid(),
+    group: '',
     x: l.x + 30,
     y: l.y + 30,
     name: `${l.name} copy`,

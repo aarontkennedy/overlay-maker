@@ -254,6 +254,18 @@ export function buildPanel(ed: Editor, el: HTMLElement) {
           },
           iconFor('copy'),
         ),
+        l.group && ed.mates(l).length
+          ? h(
+              'button',
+              {
+                class: 'icon-btn',
+                title: 'Ungroup',
+                'aria-label': 'Ungroup',
+                onclick: () => ed.ungroup(l.group),
+              },
+              iconFor('ungroup'),
+            )
+          : null,
         h(
           'button',
           {

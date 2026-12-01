@@ -59,6 +59,10 @@ export const ICONS = {
     'M3.5 6.5A1.5 1.5 0 0 1 5 5h4.5l2 2.5H19a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18z',
   download: 'M12 4v11M7 10.5l5 5 5-5M5 20h14',
   close: 'M6 6l12 12M18 6L6 18',
+  templates:
+    '<rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 10h17M10 10v10"/>',
+  ungroup:
+    '<rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/><rect x="11.5" y="11.5" width="9" height="9" rx="1.5" stroke-dasharray="2 2"/>',
 } as const;
 
 export function iconFor(name: keyof typeof ICONS): SVGSVGElement {

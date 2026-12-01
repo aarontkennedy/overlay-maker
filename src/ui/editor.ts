@@ -1,6 +1,6 @@
 // The editor: the frame in the middle, tools to the left, the selected layer's settings to the
 // right, the timeline below. Changes save themselves.
-import { stateAt } from '../anim';
+import { spans, stateAt } from '../anim';
 import { download, exportMp4, exportPng, Cancelled } from '../exporter';
 import {
   HANDLES,
@@ -31,6 +31,12 @@ import {
   type Scale,
 } from '../model';
 import { drawFrame, drawLayer, layoutText } from '../render';
+import {
+  CATEGORIES,
+  TEMPLATES,
+  isUntouched,
+  type Template,
+} from '../templates';
 import {
   deleteProject,
   lastProjectId,
@@ -68,7 +74,7 @@ async function loadImage(
 }
 
 type Drag =
-  | { mode: 'move'; start: Layer; p0: Point }
+  | { mode: 'move'; start: Layer; p0: Point; mates: Layer[] }
   | { mode: 'resize'; start: Layer; handle: Handle }
   | { mode: 'rotate'; start: Layer };
 
@@ -246,6 +252,38 @@ export class Editor {
 
   // Layers
 
+  /** A text layer's widest line and height. */
+  measureText = (l: Layer) => {
+    const { lines, height } = layoutText(this.measure, l);
+    const w = Math.max(...lines.map((s) => this.measure.measureText(s).width));
+    return { w, h: height };
+  };
+
+  /** The other layers in a layer's group. */
+  mates(l: Layer): Layer[] {
+    return l.group
+      ? this.project.layers.filter((m) => m.group === l.group && m !== l)
+      : [];
+  }
+
+  /** Lets a group's layers move on their own. */
+  ungroup(group: string): void {
+    for (const l of this.project.layers) if (l.group === group) l.group = '';
+    this.changed({ structure: true });
+  }
+
+  /** Adds a template's layers, in place of the starting sample title if it's untouched. */
+  addTemplate(t: Template): void {
+    const layers = t.build(this.project, this.measureText);
+    if (isUntouched(this.project)) this.project.layers = [];
+    this.project.layers.push(...layers);
+    this.selected = layers.find((l) => l.kind === 'text')?.id ?? layers[0].id;
+    // Show it once everything has come in.
+    const t0 = Math.max(...layers.map((l) => l.start + spans(l)[0]));
+    this.time = Math.min(this.project.duration, t0 + 0.05);
+    this.changed({ structure: true });
+  }
+
   add(kind: Kind): void {
     if (kind === 'image') {
       this.fileInput.click();
@@ -421,6 +459,13 @@ export class Editor {
         }),
       );
     if (l && !l.hidden && !this.playing) {
+      for (const m of this.mates(l))
+        parts.push(
+          h('div', {
+            class: 'mate',
+            style: `left:${(m.x - m.w / 2) * c}px;top:${(m.y - m.h / 2) * c}px;width:${m.w * c}px;height:${m.h * c}px;transform:rotate(${m.rotation}deg)`,
+          }),
+        );
       const box = h('div', {
         class: `sel${this.drag ? ' dragging' : ''}`,
         style: `left:${(l.x - l.w / 2) * c}px;top:${(l.y - l.h / 2) * c}px;width:${l.w * c}px;height:${l.h * c}px;transform:rotate(${l.rotation}deg)`,
@@ -558,6 +603,13 @@ export class Editor {
     return h(
       'nav',
       { class: 'tools', 'aria-label': 'Add' },
+      h(
+        'button',
+        { class: 'tool', onclick: () => this.openTemplates() },
+        iconFor('templates'),
+        h('span', {}, 'Templates'),
+      ),
+      h('hr'),
       ...TOOLS.map((t) =>
         h(
           'button',
@@ -652,7 +704,12 @@ export class Editor {
           : hit(this.project.layers, p);
       this.select(l?.id ?? null);
       if (!l) return;
-      this.drag = { mode: 'move', start: structuredClone(l), p0: p };
+      this.drag = {
+        mode: 'move',
+        start: structuredClone(l),
+        p0: p,
+        mates: structuredClone(this.mates(l)),
+      };
     }
     this.overlay.setPointerCapture(e.pointerId);
     e.preventDefault();
@@ -670,6 +727,13 @@ export class Editor {
         : snapCentre(next, this.frame, 8 / this.css);
       l.x = Math.round(s.p.x * 10) / 10;
       l.y = Math.round(s.p.y * 10) / 10;
+      // The rest of its group comes along.
+      for (const start of d.mates) {
+        const mate = this.layer(start.id);
+        if (!mate) continue;
+        mate.x = Math.round((start.x + l.x - d.start.x) * 10) / 10;
+        mate.y = Math.round((start.y + l.y - d.start.y) * 10) / 10;
+      }
       this.guides = { x: s.x, y: s.y };
     } else if (d.mode === 'resize') {
       // Corners keep text and images in proportion; Shift frees them (or locks shapes).
@@ -727,16 +791,66 @@ export class Editor {
       } else if (l && e.key.startsWith('Arrow')) {
         e.preventDefault();
         const n = e.shiftKey ? 10 : 1;
-        if (e.key === 'ArrowLeft') l.x -= n;
-        if (e.key === 'ArrowRight') l.x += n;
-        if (e.key === 'ArrowUp') l.y -= n;
-        if (e.key === 'ArrowDown') l.y += n;
+        for (const m of [l, ...this.mates(l)]) {
+          if (e.key === 'ArrowLeft') m.x -= n;
+          if (e.key === 'ArrowRight') m.x += n;
+          if (e.key === 'ArrowUp') m.y -= n;
+          if (e.key === 'ArrowDown') m.y += n;
+        }
         this.changed();
       }
     });
   }
 
   // Dialogs
+
+  private openTemplates(): void {
+    this.commit();
+    const { w, h: fh } = this.frame;
+    const k = 240 / w;
+    const measure = this.measureText;
+    const sections = CATEGORIES.map((cat) =>
+      h(
+        'section',
+        { class: 'tpl-group' },
+        h('h3', {}, cat),
+        h(
+          'div',
+          { class: 'tpl-grid' },
+          ...TEMPLATES.filter((t) => t.category === cat).map((t) => {
+            const canvas = h('canvas', {
+              width: Math.round(w * k * 2),
+              height: Math.round(fh * k * 2),
+            });
+            canvas.style.aspectRatio = `${w} / ${fh}`;
+            const ctx = canvas.getContext('2d');
+            if (ctx)
+              drawFrame(
+                ctx,
+                { ...this.project, layers: t.build(this.project, measure) },
+                { time: null, background: this.project.key, scale: k * 2 },
+                this.images,
+              );
+            return h(
+              'button',
+              {
+                class: 'tpl',
+                'data-template': t.id,
+                onclick: () => {
+                  this.addTemplate(t);
+                  d.close();
+                },
+              },
+              canvas,
+              h('span', {}, t.name),
+            );
+          }),
+        ),
+      ),
+    );
+    const d = this.dialog('Templates', ...sections);
+    d.classList.add('wide');
+  }
 
   private dialog(title: string, ...body: Node[]): HTMLDialogElement {
     const d = h(
