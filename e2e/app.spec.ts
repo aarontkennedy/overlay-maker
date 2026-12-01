@@ -276,14 +276,41 @@ test('templates are added beside work already there', async ({ page }) => {
   ]);
 });
 
-/** Whether this test browser can play H.264 (Linux test browsers can't). */
-const canPlay = (page: Page) =>
-  page.evaluate(
-    () =>
-      document
-        .createElement('video')
-        .canPlayType('video/mp4; codecs="avc1.42E01E"') !== '',
-  );
+/**
+ * Whether this test browser can show the test clip's frames. Linux test browsers either
+ * can't play H.264 or play it as blank frames.
+ */
+async function canPlay(page: Page) {
+  const input = await page.evaluateHandle(() => {
+    const i = document.createElement('input');
+    i.type = 'file';
+    return i;
+  });
+  await input.setInputFiles('e2e/fixtures/frames.mp4');
+  return input.evaluate(async (i) => {
+    const video = document.createElement('video');
+    if (video.canPlayType('video/mp4; codecs="avc1.42E01E"') === '')
+      return false;
+    video.muted = true;
+    video.src = URL.createObjectURL(i.files![0]);
+    const shown = await new Promise<boolean>((done) => {
+      video.onerror = () => done(false);
+      video.onloadeddata = () => (video.currentTime = 1.001);
+      video.onseeked = () => done(true);
+      setTimeout(() => done(false), 5000);
+    });
+    if (!shown) return false;
+    // Frame 30 shows some of its squares white.
+    const c = document.createElement('canvas');
+    c.width = 640;
+    c.height = 100;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(video, 0, 0);
+    const px = ctx.getImageData(0, 0, 640, 100).data;
+    for (let k = 0; k < px.length; k += 4) if (px[k] > 200) return true;
+    return false;
+  });
+}
 
 test('grid: a quadrant layout makes four empty cells in a group', async ({
   page,
@@ -309,7 +336,7 @@ test('grid: a quadrant layout makes four empty cells in a group', async ({
 test('grid: four clips, each from its own point, export frame for frame', async ({
   page,
 }) => {
-  test.skip(!(await canPlay(page)), 'This test browser can’t play H.264.');
+  test.skip(!(await canPlay(page)), 'This test browser can’t show H.264.');
   await page.getByRole('button', { name: 'Grid' }).click();
   await page.locator('[data-layout=quad]').click();
   const [chooser] = await Promise.all([
@@ -423,7 +450,7 @@ test('grid: four clips, each from its own point, export frame for frame', async 
 });
 
 test('grid: clips are still there after reloading', async ({ page }) => {
-  test.skip(!(await canPlay(page)), 'This test browser can’t play H.264.');
+  test.skip(!(await canPlay(page)), 'This test browser can’t show H.264.');
   // Test browsers run private sessions, and WebKit's have no private file storage.
   const storage = await page.evaluate(() =>
     navigator.storage.getDirectory().then(

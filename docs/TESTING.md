@@ -13,6 +13,6 @@
   binary as black and white squares; the grid test exports four cells starting at different
   frames and reads the squares back to check every quadrant is the exact frame. Remake it
   with `e2e/fixtures/make-clip.mjs`. Tests that need H.264 skip in test browsers without it
-  (Linux in CI), and the reload test skips where the test browser has no private file
+  (Linux in CI) or show it as blank frames (Linux WebKit), and the reload test skips where the test browser has no private file
   storage (WebKit's private sessions).
 - `npm run licenses`: every dependency's license is on the allowed list.
