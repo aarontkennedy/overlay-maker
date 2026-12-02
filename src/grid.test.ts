@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { cover, layout, LAYOUTS, type Cell, type LayoutId } from './grid';
+import {
+  cover,
+  LABELS,
+  labelled,
+  layout,
+  LAYOUTS,
+  type Cell,
+  type LabelId,
+  type LayoutId,
+} from './grid';
 import { ASPECTS } from './model';
 
 const edges = (c: Cell) => ({
@@ -133,5 +142,71 @@ describe('filling a cell', () => {
       sy: 0,
     });
     expect(cover(1920, 1080, 500, 500, 1, 5).sx).toBe(840);
+  });
+});
+
+describe('labels', () => {
+  const inside = (c: Cell, f: { w: number; h: number }) => {
+    const e = edges(c);
+    return (
+      e.left >= -1e-6 &&
+      e.top >= -1e-6 &&
+      e.right <= f.w + 1e-6 &&
+      e.bottom <= f.h + 1e-6
+    );
+  };
+
+  it.each(
+    Object.keys(ASPECTS).flatMap((a) =>
+      (Object.keys(LAYOUTS) as LayoutId[]).flatMap((id) =>
+        (Object.keys(LABELS) as LabelId[]).flatMap((lb) =>
+          [0, 32].map((g) => [a, id, lb, g] as const),
+        ),
+      ),
+    ),
+  )('%s %s %s with gap %i: everything in the frame', (a, id, lb, g) => {
+    const f = ASPECTS[a as keyof typeof ASPECTS];
+    const { cells, slots } = labelled(id, f, g, lb);
+    expect(cells).toHaveLength(layout(id, f, g).length);
+    for (const c of [...cells, ...slots]) {
+      expect(inside(c, f)).toBe(true);
+      expect(c.w).toBeGreaterThan(0);
+      expect(c.h).toBeGreaterThan(0);
+    }
+    for (const s of slots) expect(s.size).toBeGreaterThan(10);
+    // Words beside the clips never cover them.
+    if (lb === 'title' || (lb === 'under' && id !== 'pip'))
+      for (const s of slots)
+        for (const c of cells) expect(overlap(s, c)).toBe(false);
+    // Words on the clips sit inside their clip.
+    if (lb === 'on')
+      slots.forEach((s, i) => {
+        const p = edges(s);
+        const q = edges(cells[i]);
+        expect(p.left).toBeGreaterThan(q.left);
+        expect(p.bottom).toBeLessThan(q.bottom);
+      });
+  });
+
+  it('give no words with none, one title, or one per clip', () => {
+    const f = ASPECTS['16:9'];
+    expect(labelled('quad', f, 12, 'none')).toEqual({
+      cells: layout('quad', f, 12),
+      slots: [],
+    });
+    expect(labelled('quad', f, 12, 'title').slots).toHaveLength(1);
+    expect(labelled('quad', f, 12, 'under').slots).toHaveLength(4);
+    expect(labelled('pip', f, 12, 'under').slots[0].align).toBe('left');
+    expect(labelled('quad', f, 12, 'under').slots[0].align).toBe('center');
+    const pip = labelled('pip', f, 12, 'on');
+    expect(overlap(pip.slots[0], pip.cells[1])).toBe(false);
+  });
+
+  it('put a caption right under its clip, the same width', () => {
+    const { cells, slots } = labelled('side', ASPECTS['16:9'], 12, 'under');
+    slots.forEach((s, i) => {
+      expect(s.w).toBe(cells[i].w);
+      expect(edges(s).top).toBeCloseTo(edges(cells[i]).bottom);
+    });
   });
 });

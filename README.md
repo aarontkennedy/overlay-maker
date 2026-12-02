@@ -20,7 +20,8 @@ projects in the browser, and sends nothing anywhere.
 ### Several clips at once
 
 **Grid** lays out video cells: side by side, stacked, one big and two small, four quadrants, or
-picture in picture, with a gap and a background colour. Drop clips on the frame (or use
+picture in picture, with a gap and a background colour. **Labels** adds words grouped with the
+cells: a name on each clip, a caption under each, or a title across the top. Drop clips on the frame (or use
 **Video**) to fill the empty cells in order, or drop one on a cell to put it there. For each
 cell, **Starts in clip** (with a frame back or on) lines the clips up, and **Zoom** and **Pan**
 choose the part that fills the cell. Text and templates go on top as usual. The export is a

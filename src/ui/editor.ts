@@ -12,7 +12,14 @@ import {
   type Handle,
   type Point,
 } from '../geometry';
-import { GAPS, LAYOUTS, layout, type LayoutId } from '../grid';
+import {
+  GAPS,
+  LABELS,
+  LAYOUTS,
+  labelled,
+  type LabelId,
+  type LayoutId,
+} from '../grid';
 import { History } from '../history';
 import {
   ASPECTS,
@@ -397,17 +404,54 @@ export class Editor {
   }
 
   /** Adds a layout's cells, empty and grouped, behind everything else. */
-  addGrid(id: LayoutId, gap: number, background: string | null): void {
+  addGrid(
+    id: LayoutId,
+    gap: number,
+    background: string | null,
+    labels: LabelId = 'none',
+  ): void {
     const group = uid();
-    const cells = layout(id, this.frame, gap).map((c, i) => ({
+    const { cells: boxes, slots } = labelled(id, this.frame, gap, labels);
+    const cells = boxes.map((c, i) => ({
       ...newLayer('video', this.project),
       ...c,
       name: `Video ${i + 1}`,
       group,
       radius: gap ? 8 : 0,
     }));
+    // Words on the clips are white with a shadow; words beside them take the background's
+    // opposite.
+    const onClips = labels === 'on' || (labels === 'under' && id === 'pip');
+    const ink = background === '#ffffff' && !onClips ? '#15181c' : '#ffffff';
+    const words = slots.map((s, i) => {
+      const drop = Math.max(2, Math.round(s.size / 16));
+      const l: Layer = {
+        ...newLayer('text', this.project),
+        name: labels === 'title' ? 'Title' : `Label ${i + 1}`,
+        text: labels === 'title' ? 'Title' : `Clip ${i + 1}`,
+        x: s.x,
+        y: s.y,
+        w: s.w,
+        size: s.size,
+        align: s.align,
+        lineHeight: 1.1,
+        fill: ink,
+        shadow: onClips,
+        shadowColor: '#000000',
+        shadowX: drop,
+        shadowY: drop,
+        group,
+        enter: { effect: 'none', duration: 0.5, ease: 'ease-out' },
+        exit: { effect: 'none', duration: 0.5, ease: 'ease-out' },
+      };
+      l.h = this.measureText(l).h;
+      // Words on a clip sit on its bottom edge.
+      if (s.align === 'left') l.y = s.y + s.h / 2 - l.h / 2;
+      return l;
+    });
     if (isUntouched(this.project)) this.project.layers = [];
     this.project.layers.unshift(...cells);
+    this.project.layers.push(...words);
     if (background) this.project.key = background;
     this.selected = cells[0].id;
     this.syncTop();
@@ -942,6 +986,18 @@ export class Editor {
       background = bgSel.value || null;
       draw();
     });
+    let labels: LabelId = 'none';
+    const labelSel = h(
+      'select',
+      { 'aria-label': 'Labels' },
+      ...Object.entries(LABELS).map(([v, label]) =>
+        h('option', { value: v }, label),
+      ),
+    );
+    labelSel.addEventListener('change', () => {
+      labels = labelSel.value as LabelId;
+      draw();
+    });
     const k = 200 / Math.max(w, fh);
     const cards = (Object.keys(LAYOUTS) as LayoutId[]).map((id) => {
       const canvas = h('canvas', {
@@ -958,7 +1014,7 @@ export class Editor {
             class: 'tpl',
             'data-layout': id,
             onclick: () => {
-              this.addGrid(id, gap, background);
+              this.addGrid(id, gap, background, labels);
               d.close();
             },
           },
@@ -974,7 +1030,8 @@ export class Editor {
         ctx.setTransform(k * 2, 0, 0, k * 2, 0, 0);
         ctx.fillStyle = background ?? this.project.key;
         ctx.fillRect(0, 0, w, fh);
-        layout(c.id, this.frame, gap).forEach((cell, i) => {
+        const { cells, slots } = labelled(c.id, this.frame, gap, labels);
+        cells.forEach((cell, i) => {
           ctx.fillStyle = ['#3d6fb6', '#c7663a', '#4e8f5a', '#8a5bb0'][i % 4];
           ctx.fillRect(
             cell.x - cell.w / 2,
@@ -983,6 +1040,14 @@ export class Editor {
             cell.h,
           );
         });
+        // Words show as bars, as wide as a short label.
+        ctx.fillStyle = background === '#ffffff' ? '#15181c' : '#ffffff';
+        for (const s of slots) {
+          const bw = Math.min(s.w, s.size * (labels === 'title' ? 6 : 4));
+          const bh = s.size * 0.7;
+          const left = s.align === 'left' ? s.x - s.w / 2 : s.x - bw / 2;
+          ctx.fillRect(left, s.y - bh / 2, bw, bh);
+        }
       }
     };
     draw();
@@ -997,6 +1062,12 @@ export class Editor {
           { class: 'field inline' },
           h('span', {}, 'Background'),
           bgSel,
+        ),
+        h(
+          'label',
+          { class: 'field inline' },
+          h('span', {}, 'Labels'),
+          labelSel,
         ),
       ),
       h('div', { class: 'tpl-grid' }, ...cards.map((c) => c.el)),

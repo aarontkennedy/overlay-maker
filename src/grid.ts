@@ -85,6 +85,84 @@ export function layout(
   }
 }
 
+/** Where a grid's words go: a name on each clip, a caption under each, or a title on top. */
+export const LABELS = {
+  none: 'None',
+  on: 'On each clip',
+  under: 'Under each clip',
+  title: 'Title above',
+} as const;
+export type LabelId = keyof typeof LABELS;
+
+/** A place for a line of words: centre, size, alignment and text size, in frame units. */
+export interface Slot extends Cell {
+  align: 'left' | 'center';
+  size: number;
+}
+
+/** A layout's cells with room made for its words, and where the words go. */
+export function labelled(
+  id: LayoutId,
+  frame: { w: number; h: number },
+  gap: number,
+  labels: LabelId,
+): { cells: Cell[]; slots: Slot[] } {
+  const { w: W, h: H } = frame;
+  const u = Math.min(W, H);
+  if (labels === 'title') {
+    const band = Math.round(u * 0.14);
+    const cells = layout(id, { w: W, h: H - band }, gap).map((c) => ({
+      ...c,
+      y: c.y + band,
+    }));
+    const pad = Math.max(gap, Math.round(u * 0.03));
+    const top = Math.max(gap, Math.round(band * 0.1));
+    return {
+      cells,
+      slots: [
+        {
+          ...rect(pad, top, W - 2 * pad, band - top),
+          align: 'center',
+          size: Math.round(u * 0.075),
+        },
+      ],
+    };
+  }
+  const cells = layout(id, frame, gap);
+  // Picture in picture has no room under its big clip, so it names them on the clips.
+  if (labels === 'under' && id !== 'pip') {
+    const strip = Math.round(u * 0.075);
+    return {
+      cells: cells.map((c) => ({ ...c, y: c.y - strip / 2, h: c.h - strip })),
+      slots: cells.map((c) => ({
+        ...rect(c.x - c.w / 2, c.y + c.h / 2 - strip, c.w, strip),
+        align: 'center',
+        size: Math.round(strip * 0.5),
+      })),
+    };
+  }
+  if (labels === 'none') return { cells, slots: [] };
+  return {
+    cells,
+    slots: cells.map((c, i) => {
+      const size = Math.round(Math.min(u * 0.045, c.h * 0.09));
+      const pad = Math.round(size * 0.6);
+      const h = Math.round(size * 1.3);
+      const left = c.x - c.w / 2 + pad;
+      // The big clip's name stops short of the inset.
+      const right =
+        id === 'pip' && i === 0
+          ? cells[1].x - cells[1].w / 2 - pad
+          : c.x + c.w / 2 - pad;
+      return {
+        ...rect(left, c.y + c.h / 2 - pad - h, right - left, h),
+        align: 'left',
+        size,
+      };
+    }),
+  };
+}
+
 /** The part of a clip to draw so it fills a cell. */
 export interface Crop {
   sx: number;

@@ -333,6 +333,45 @@ test('grid: a quadrant layout makes four empty cells in a group', async ({
   await expect(page.locator('.panel')).toContainText('No video');
 });
 
+test('grid: labels come as words grouped with the clips', async ({ page }) => {
+  await page.getByRole('button', { name: 'Grid' }).click();
+  await page.getByLabel('Background').selectOption('#ffffff');
+  await page.getByLabel('Labels').selectOption('under');
+  await page.locator('[data-layout=quad]').click();
+  const layers = await page.evaluate(() =>
+    window.editor.project.layers.map((l) => ({
+      kind: l.kind,
+      text: l.text,
+      group: (l as unknown as { group: string }).group,
+    })),
+  );
+  expect(layers.map((l) => l.kind)).toEqual([
+    'video',
+    'video',
+    'video',
+    'video',
+    'text',
+    'text',
+    'text',
+    'text',
+  ]);
+  expect(layers.slice(4).map((l) => l.text)).toEqual([
+    'Clip 1',
+    'Clip 2',
+    'Clip 3',
+    'Clip 4',
+  ]);
+  expect(new Set(layers.map((l) => l.group)).size).toBe(1);
+
+  await page.getByRole('button', { name: 'Grid' }).click();
+  await page.getByLabel('Labels').selectOption('title');
+  await page.locator('[data-layout=side]').click();
+  const titles = await page.evaluate(() =>
+    window.editor.project.layers.filter((l) => l.text === 'Title'),
+  );
+  expect(titles).toHaveLength(1);
+});
+
 test('grid: four clips, each from its own point, export frame for frame', async ({
   page,
 }) => {
