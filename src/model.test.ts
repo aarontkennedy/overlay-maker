@@ -107,6 +107,31 @@ describe('layers', () => {
     c.enter.effect = 'pop';
     expect(l.enter.effect).toBe('fade');
   });
+
+  it('copies of a template’s box stand alone, not fitting round the original’s words', () => {
+    const box = {
+      ...newLayer('rect', p),
+      group: 'g',
+      wrap: {
+        texts: ['t'],
+        gaps: [],
+        pad: [0, 0, 0, 0] as [number, number, number, number],
+        anchor: ['left', 'top'] as ['left', 'top'],
+        maxW: 100,
+        fixedW: false,
+        sig: '',
+      },
+      stick: {
+        to: 'x',
+        at: [0, 0] as [number, number],
+        dx: 0,
+        dy: 0,
+        matchH: false,
+      },
+    };
+    const c = duplicateLayer(box);
+    expect([c.group, c.wrap, c.stick]).toEqual(['', null, null]);
+  });
 });
 
 describe('older saves', () => {

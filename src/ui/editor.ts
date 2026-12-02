@@ -21,6 +21,7 @@ import {
   type LabelId,
   type LayoutId,
 } from '../grid';
+import { refit } from '../fit';
 import { History } from '../history';
 import {
   parseCoords,
@@ -226,6 +227,8 @@ export class Editor {
   /** After any change: redraw, and save and record it for undo once it settles. */
   changed(opts: { structure?: boolean; panel?: boolean } = {}): void {
     this.project.updated = Date.now();
+    // Template boxes follow their words.
+    refit(this.project.layers, this.measureText);
     this.draw();
     if (opts.structure) this.panel.rebuild();
     else if (opts.panel !== false) this.panel.sync();
@@ -309,9 +312,11 @@ export class Editor {
       : [];
   }
 
-  /** Lets a group's layers move on their own. */
+  /** Lets a group's layers move on their own, and their boxes stop following their words. */
   ungroup(group: string): void {
-    for (const l of this.project.layers) if (l.group === group) l.group = '';
+    for (const l of this.project.layers)
+      if (l.group === group)
+        Object.assign(l, { group: '', wrap: null, stick: null });
     this.changed({ structure: true });
   }
 
@@ -369,8 +374,14 @@ export class Editor {
     if (isUntouched(this.project)) this.project.layers = [];
     this.project.layers.push(...layers);
     this.selected = layers.find((l) => l.kind === 'text')?.id ?? layers[0].id;
-    // Show it once everything has come in.
-    const t0 = Math.max(...layers.map((l) => l.start + spans(l)[0]));
+    // Show it once everything has come in, routes drawn in full.
+    const t0 = Math.max(
+      ...layers.map((l) =>
+        l.kind === 'route'
+          ? l.end - spans(l)[1] - l.hold
+          : l.start + spans(l)[0],
+      ),
+    );
     this.time = Math.min(this.project.duration, t0 + 0.05);
     this.changed({ structure: true });
   }

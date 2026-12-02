@@ -4,5 +4,6 @@ This repository is public only so the app can be hosted on GitHub Pages.
 No license is granted to copy, modify, distribute, or create derivative works
 from the code, artwork, or other content in this repository.
 
-Third-party components keep their own licenses; see THIRD_PARTY_NOTICES.txt
-in the public/ folder.
+The app includes no third-party code. Street maps shown in it are
+(c) OpenStreetMap contributors and keep their own terms; see
+https://www.openstreetmap.org/copyright.

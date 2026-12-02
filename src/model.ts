@@ -66,6 +66,35 @@ export interface Transition {
 
 export type Align = 'left' | 'center' | 'right';
 
+/**
+ * A box that fits round some text (in templates): the text layers it holds, stacked
+ * `gaps` apart; padding (left, top, right, bottom); the edges that stay put when it
+ * resizes; the widest the text may grow; whether its width is fixed; and the words it was
+ * last fitted to.
+ */
+export interface Wrap {
+  texts: string[];
+  gaps: number[];
+  pad: [number, number, number, number];
+  anchor: ['left' | 'center' | 'right', 'top' | 'center' | 'bottom'];
+  maxW: number;
+  fixedW: boolean;
+  sig: string;
+}
+
+/**
+ * A layer kept at a place on another (a bar's stripe, a tag beside a card): `at` is the
+ * point on that layer's box (0 to 1 across and down), `dx` and `dy` the distance from it to
+ * this layer's centre, and `matchH` keeps the two the same height.
+ */
+export interface Stick {
+  to: string;
+  at: [number, number];
+  dx: number;
+  dy: number;
+  matchH: boolean;
+}
+
 export interface Layer {
   id: string;
   kind: Kind;
@@ -100,6 +129,9 @@ export interface Layer {
   asset: string;
   /** Layers with the same group move together on the frame ('' for none). */
   group: string;
+  /** Template boxes that fit round their text, and layers kept beside them. */
+  wrap: Wrap | null;
+  stick: Stick | null;
   /** Video: the file, the point in it shown at the layer's start (seconds), and how it fills
    * its box (zoom 1 or more, pan -1 to 1 across and down). */
   media: Media | null;
@@ -189,6 +221,8 @@ export function newLayer(kind: Kind, project: Project): Layer {
     lineHeight: 1.15,
     asset: '',
     group: '',
+    wrap: null,
+    stick: null,
     media: null,
     clipIn: 0,
     zoom: 1,
@@ -305,6 +339,8 @@ export function duplicateLayer(l: Layer): Layer {
     ...structuredClone(l),
     id: uid(),
     group: '',
+    wrap: null,
+    stick: null,
     x: l.x + 30,
     y: l.y + 30,
     name: `${l.name} copy`,

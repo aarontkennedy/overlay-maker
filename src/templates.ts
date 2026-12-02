@@ -1,4 +1,5 @@
-// Ready-made overlays for canoe trip videos: titles, lower thirds, callouts and end cards.
+// Ready-made overlays for canoe trip videos: titles, lower thirds, callouts, maps and end
+// cards.
 // Each is built for the project's frame, inside a safe margin, from ordinary layers that share
 // a group so they move together. The words are examples to type over.
 import {
@@ -10,13 +11,18 @@ import {
   type Kind,
   type Layer,
   type Project,
+  type Wrap,
 } from './model';
+import type { Route } from './route';
+import { signature } from './fit';
 
-export type Category = 'Titles' | 'Lower thirds' | 'Callouts' | 'Endings';
+export type Category =
+  'Titles' | 'Lower thirds' | 'Callouts' | 'Maps' | 'Endings';
 export const CATEGORIES: Category[] = [
   'Titles',
   'Lower thirds',
   'Callouts',
+  'Maps',
   'Endings',
 ];
 
@@ -97,7 +103,49 @@ function kit(project: Project, measure: Measure) {
     return l;
   };
 
-  return { W, H, m, text, box, make, fit, shadow, at, centred, when };
+  /** Makes a box fit round its text from now on (see fit.ts). */
+  const wrap = (
+    b: Layer,
+    texts: Layer[],
+    o: Pick<Wrap, 'pad' | 'anchor'> &
+      Partial<Pick<Wrap, 'gaps' | 'maxW' | 'fixedW'>>,
+  ) => {
+    b.wrap = {
+      texts: texts.map((t) => t.id),
+      gaps: o.gaps ?? [],
+      pad: o.pad,
+      anchor: o.anchor,
+      maxW: o.maxW ?? W - 2 * m,
+      fixedW: o.fixedW ?? false,
+      sig: signature(texts),
+    };
+  };
+  /** Keeps a layer where it is now on another, as that one resizes. */
+  const stick = (l: Layer, to: Layer, at: [number, number], matchH = false) => {
+    l.stick = {
+      to: to.id,
+      at,
+      dx: l.x - (to.x - to.w / 2 + at[0] * to.w),
+      dy: l.y - (to.y - to.h / 2 + at[1] * to.h),
+      matchH,
+    };
+  };
+
+  return {
+    W,
+    H,
+    m,
+    text,
+    box,
+    make,
+    fit,
+    shadow,
+    at,
+    centred,
+    when,
+    wrap,
+    stick,
+  };
 }
 
 /** A bar with an accent stripe and two lines, in the lower left or right. */
@@ -106,7 +154,10 @@ function placeBar(
   measure: Measure,
   side: 'left' | 'right',
 ): Layer[] {
-  const { W, H, m, text, box, fit, at, when } = kit(project, measure);
+  const { W, H, m, text, box, fit, at, when, wrap, stick } = kit(
+    project,
+    measure,
+  );
   const right = side === 'right';
   const stripeW = 14;
   const pad = 36;
@@ -145,6 +196,13 @@ function placeBar(
   const textEdge = right ? edge - stripeW - pad : edge + stripeW + pad;
   at(title, textEdge, top + 28, right);
   at(sub, textEdge, top + 28 + title.h + 8, right);
+  wrap(bar, [title, sub], {
+    pad: right ? [pad, 28, stripeW + pad, 28] : [stripeW + pad, 28, pad, 28],
+    gaps: [8],
+    anchor: [right ? 'right' : 'left', 'bottom'],
+    maxW: textW,
+  });
+  stick(stripe, bar, [right ? 1 : 0, 0.5], true);
   const slide = right ? 'slide-right' : 'slide-left';
   return [
     when(bar, 0, slide),
@@ -162,7 +220,7 @@ function pill(
   size: number,
   corner: 'bottom-left' | 'top-right',
 ): Layer[] {
-  const { W, H, m, text, box, fit, at, when } = kit(project, measure);
+  const { W, H, m, text, box, fit, at, when, wrap } = kit(project, measure);
   const padX = Math.round(size * 0.9);
   const label = fit(
     text({
@@ -186,8 +244,34 @@ function pill(
   at(bg, edge, top, fromRight);
   label.x = bg.x;
   label.y = bg.y;
+  const padY = (bg.h - label.h) / 2;
+  wrap(bg, [label], {
+    pad: [padX, padY, padX, padY],
+    anchor: fromRight ? ['right', 'top'] : ['left', 'bottom'],
+    maxW: W - 2 * m - 2 * padX,
+  });
   return [when(bg, 0, 'grow', 0.5, 'back'), when(label, 0.2, 'fade', 0.4)];
 }
+
+/** A made-up route for the map templates to show until a real one is loaded. */
+export const SAMPLE_ROUTE: Route = {
+  name: 'Sample route',
+  points: [
+    [47.9, -91.95],
+    [47.912, -91.93],
+    [47.918, -91.905],
+    [47.935, -91.9],
+    [47.942, -91.875],
+    [47.958, -91.868],
+    [47.962, -91.84],
+    [47.978, -91.83],
+  ],
+  times: null,
+  waypoints: [
+    { name: 'Put-in', lat: 47.9, lon: -91.95 },
+    { name: 'Camp', lat: 47.978, lon: -91.83 },
+  ],
+};
 
 export const TEMPLATES: Template[] = [
   {
@@ -246,7 +330,7 @@ export const TEMPLATES: Template[] = [
     name: 'Episode band',
     category: 'Titles',
     build(project, measure) {
-      const { W, H, m, text, box, at, when } = kit(project, measure);
+      const { W, H, m, text, box, at, when, wrap } = kit(project, measure);
       const pad = Math.round(m * 1.5);
       const label = text({
         name: 'Episode',
@@ -267,6 +351,12 @@ export const TEMPLATES: Template[] = [
       const band = at(box({ name: 'Band', w: W, h: bandH }), 0, top);
       at(label, pad, top + 40);
       at(title, pad, top + 40 + label.h + 10);
+      wrap(band, [label, title], {
+        pad: [pad, 40, pad, 40],
+        gaps: [10],
+        anchor: ['left', 'center'],
+        fixedW: true,
+      });
       return [
         when(band, 0, 'wipe', 0.6, 'ease-in-out'),
         when(label, 0.4, 'fade', 0.4),
@@ -383,7 +473,7 @@ export const TEMPLATES: Template[] = [
     name: 'Portage tag',
     category: 'Callouts',
     build(project, measure) {
-      const { W, H, m, text, box, fit, at, when } = kit(project, measure);
+      const { W, H, m, text, box, fit, at, when, wrap } = kit(project, measure);
       const label = text({
         name: 'Label',
         text: 'PORTAGE',
@@ -414,6 +504,12 @@ export const TEMPLATES: Template[] = [
       );
       at(label, tag.x - width / 2 + 30, top + 28);
       at(length, tag.x - width / 2 + 30, top + 28 + label.h + 4);
+      wrap(tag, [label, length], {
+        pad: [30, 28, 30, 28],
+        gaps: [4],
+        anchor: ['right', 'bottom'],
+        maxW: W / 2,
+      });
       return [
         when(tag, 0, 'pop', 0.5, 'back'),
         when(label, 0.25, 'fade', 0.3),
@@ -426,7 +522,10 @@ export const TEMPLATES: Template[] = [
     name: 'Gear callout',
     category: 'Callouts',
     build(project, measure) {
-      const { W, H, m, text, box, make, fit, at, when } = kit(project, measure);
+      const { W, H, m, text, box, make, fit, at, when, wrap, stick } = kit(
+        project,
+        measure,
+      );
       const pad = 28;
       const most = Math.min(W - 2 * m, 640);
       const title = text({
@@ -471,6 +570,13 @@ export const TEMPLATES: Template[] = [
         x: tail.x + (Math.cos(dir) * len) / 2,
         y: tail.y + (Math.sin(dir) * len) / 2,
       });
+      wrap(card, [title, detail], {
+        pad: [pad, pad, pad, pad],
+        gaps: [6],
+        anchor: ['left', 'top'],
+        maxW: most - 2 * pad,
+      });
+      stick(arrow, card, [0, 1]);
       return [
         when(card, 0, 'grow', 0.5, 'back'),
         when(title, 0.15, 'fade', 0.3),
@@ -484,7 +590,10 @@ export const TEMPLATES: Template[] = [
     name: 'Paddling tip',
     category: 'Callouts',
     build(project, measure) {
-      const { W, m, text, box, fit, at, when } = kit(project, measure);
+      const { W, m, text, box, fit, at, when, wrap, stick } = kit(
+        project,
+        measure,
+      );
       const tagW = 130;
       const pad = 28;
       const words = fit(
@@ -512,6 +621,13 @@ export const TEMPLATES: Template[] = [
       label.y = tag.y;
       const card = at(box({ name: 'Card', w: width, h }), m + tagW, m);
       at(words, m + tagW + pad, m + pad);
+      wrap(card, [words], {
+        pad: [pad, pad, pad, pad],
+        anchor: ['left', 'top'],
+        maxW: Math.min(W - 2 * m - tagW, 900) - 2 * pad,
+      });
+      stick(tag, card, [0, 0.5], true);
+      stick(label, tag, [0.5, 0.5]);
       return [
         when(tag, 0, 'pop', 0.45, 'back'),
         when(label, 0.15, 'fade', 0.3),
@@ -540,11 +656,82 @@ export const TEMPLATES: Template[] = [
     },
   },
   {
+    id: 'route-inset',
+    name: 'Route, lower right',
+    category: 'Maps',
+    build(project, measure) {
+      const { W, H, m, text, make, shadow, at, when } = kit(project, measure);
+      const w = Math.round(Math.min(W, H * 1.6) * 0.3);
+      const h = Math.round(w * 0.75);
+      const route = at(
+        make('route', {
+          name: 'Route',
+          route: structuredClone(SAMPLE_ROUTE),
+          w,
+          h,
+          fill: INK,
+          radius: 16,
+          size: 34,
+          strokeWidth: 7,
+        }),
+        W - m,
+        H - m - h,
+        true,
+      );
+      const label = text({
+        name: 'Label',
+        text: 'TODAY\u2019S ROUTE',
+        size: 30,
+        weight: 900,
+        fill: ACCENT,
+        w,
+        ...shadow,
+        shadowX: 3,
+        shadowY: 3,
+      });
+      at(label, W - m - w, H - m - h - 10 - label.h);
+      return [when(route, 0, 'fade', 0.6), when(label, 0.2, 'fade', 0.5)];
+    },
+  },
+  {
+    id: 'day-map',
+    name: 'Day map',
+    category: 'Maps',
+    build(project, measure) {
+      const { W, H, m, text, make, shadow, at, when } = kit(project, measure);
+      const title = text({
+        name: 'Title',
+        text: 'Day 2: Lake One to Lake Four',
+        font: DISPLAY,
+        size: 88,
+        w: W - 2 * m,
+        ...shadow,
+        shadowX: 5,
+        shadowY: 5,
+      });
+      at(title, m, m);
+      const top = m + title.h + 20;
+      const route = at(
+        make('route', {
+          name: 'Route',
+          route: structuredClone(SAMPLE_ROUTE),
+          w: W - 2 * m,
+          h: H - m - top,
+          strokeWidth: 12,
+          size: 56,
+        }),
+        m,
+        top,
+      );
+      return [when(title, 0, 'fade', 0.6), when(route, 0.3, 'fade', 0.6)];
+    },
+  },
+  {
     id: 'thanks',
     name: 'Thanks for watching',
     category: 'Endings',
     build(project, measure) {
-      const { W, H, m, text, box, fit, shadow, centred, when } = kit(
+      const { W, H, m, text, box, fit, shadow, centred, when, wrap } = kit(
         project,
         measure,
       );
@@ -581,6 +768,12 @@ export const TEMPLATES: Template[] = [
       centred(button, top + title.h + 50);
       ask.x = button.x;
       ask.y = button.y;
+      const padY = (button.h - ask.h) / 2;
+      wrap(button, [ask], {
+        pad: [50, padY, 50, padY],
+        anchor: ['center', 'top'],
+        maxW: W - 2 * m - 100,
+      });
       return [
         when(title, 0, 'fade', 0.7),
         when(button, 0.6, 'pop', 0.5, 'back'),

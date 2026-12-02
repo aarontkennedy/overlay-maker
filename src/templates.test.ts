@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { reach } from './anim';
 import { nearKey } from './color';
 import { ASPECTS, KEYS, newProject, setAspect, type AspectId } from './model';
+import { refit } from './fit';
 import { CATEGORIES, TEMPLATES, isUntouched, type Measure } from './templates';
 
 /** Text measured as in the stand-in canvas: half its size per character, wrapped by width. */
@@ -115,5 +116,56 @@ describe('the starting title', () => {
     q.layers.push({ ...q.layers[0], id: 'b' });
     expect(isUntouched(q)).toBe(false);
     expect(isUntouched({ ...q, layers: [] })).toBe(false);
+  });
+});
+
+describe('boxes in templates', () => {
+  const boxed = [
+    'episode-band',
+    'place-left',
+    'place-right',
+    'trip-stats',
+    'conditions',
+    'portage',
+    'gear',
+    'tip',
+    'thanks',
+  ];
+
+  it.each(boxed)(
+    '%s: its box fits round its text, and stays put until the words change',
+    (id) => {
+      const layers = TEMPLATES.find((t) => t.id === id)!.build(
+        newProject(),
+        measure,
+      );
+      const ids = new Set(layers.map((l) => l.id));
+      const wraps = layers.filter((l) => l.wrap);
+      expect(wraps.length).toBeGreaterThan(0);
+      for (const b of wraps)
+        for (const t of b.wrap!.texts) expect(ids.has(t)).toBe(true);
+      for (const l of layers)
+        if (l.stick) expect(ids.has(l.stick.to)).toBe(true);
+      const before = structuredClone(layers);
+      expect(refit(layers, measure)).toBe(false);
+      expect(layers).toEqual(before);
+
+      // Longer words: the box grows, and its text stays inside it.
+      const box = wraps[0];
+      const text = layers.find((l) => l.id === box.wrap!.texts[0])!;
+      text.text += ' and a good deal more';
+      expect(refit(layers, measure)).toBe(true);
+      for (const t of layers.filter((l) => box.wrap!.texts.includes(l.id))) {
+        expect(t.x - t.w / 2).toBeGreaterThanOrEqual(box.x - box.w / 2 - 1e-6);
+        expect(t.x + t.w / 2).toBeLessThanOrEqual(box.x + box.w / 2 + 1e-6);
+        expect(t.y - t.h / 2).toBeGreaterThanOrEqual(box.y - box.h / 2 - 1e-6);
+        expect(t.y + t.h / 2).toBeLessThanOrEqual(box.y + box.h / 2 + 1e-6);
+      }
+    },
+  );
+
+  it('only boxes with words in them follow them', () => {
+    for (const t of TEMPLATES.filter((t) => !boxed.includes(t.id)))
+      expect(t.build(newProject(), measure).some((l) => l.wrap)).toBe(false);
   });
 });

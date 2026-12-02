@@ -8,11 +8,12 @@ projects in the browser, and sends nothing anywhere.
 
 1. Choose the frame's shape (16:9, 9:16, 1:1, 4:5 or 4:3), its size (1080p or 4K) and the
    key colour (green, blue or your own).
-2. Start from a template (titles, lower thirds, callouts and end cards for canoe trip
+2. Start from a template (titles, lower thirds, callouts, route maps and end cards for canoe trip
    videos), or add your own text, boxes, circles, lines, arrows and images. Drag them to move them, drag the
    handles to resize them, and drag the round handle to turn them. Hold Shift to snap the turn
    to 15°, and Alt to stop the middle snapping to the frame's centre lines. A template's
-   layers move together; Ungroup lets them move on their own. Picking a template or grid
+   layers move together, and its bars and boxes resize to fit as you change their words;
+   Ungroup lets them move on their own. Picking a template or grid
    when the video already has layers asks whether to add it on top, replace the layers
    (undo brings them back) or start a new project with it.
 3. On the timeline, drag a layer's bar to move it in time, or its ends to trim it. Give it an
@@ -44,6 +45,9 @@ in kilometres or miles. Load a GPX file (Garmin Connect: the activity's settings
 with stops left out, rather than by distance. The route fits its box, north up: resize the box
 for an inset, and give it a background colour or leave it on the key colour. Tracks stay on
 the computer.
+
+The **Maps** templates (a route inset in the lower right, and a day map under a title) start
+with a sample route: load a GPX file or paste coordinates in its place.
 
 **Map: Street map** puts OpenStreetMap's map under the route, credited in the corner. It's
 fetched once for the area around the route and kept with the project, so exports work

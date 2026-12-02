@@ -241,7 +241,7 @@ test('templates: add one, move it as a group, then ungroup', async ({
   page,
 }) => {
   await page.getByRole('button', { name: 'Templates' }).click();
-  await expect(page.locator('.tpl')).toHaveCount(14);
+  await expect(page.locator('.tpl')).toHaveCount(16);
   await page.locator('[data-template=place-left]').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   // It replaces the untouched starting title.
@@ -276,6 +276,32 @@ test('templates: add one, move it as a group, then ungroup', async ({
   const apart = await layers(page);
   expect(apart[2].x - after[2].x).toBeGreaterThan(50);
   expect(apart[0].x).toBe(after[0].x);
+});
+
+test('templates: a box follows its words, until ungrouped', async ({
+  page,
+}) => {
+  await page.getByRole('button', { name: 'Templates' }).click();
+  await page.locator('[data-template=place-left]').click();
+  const bar = () =>
+    page.evaluate(() => {
+      const b = window.editor.project.layers.find(
+        (l) => (l as unknown as { name: string }).name === 'Bar',
+      ) as unknown as { x: number; w: number };
+      return { left: b.x - b.w / 2, w: b.w };
+    });
+  const before = await bar();
+  await page.getByLabel('Words').fill('Lake of Two Rivers and Beyond');
+  await expect.poll(async () => (await bar()).w).toBeGreaterThan(before.w);
+  expect((await bar()).left).toBeCloseTo(before.left);
+  await page.getByLabel('Words').fill('Big Lake');
+  await expect.poll(async () => (await bar()).w).toBeLessThan(before.w);
+
+  await page.getByRole('button', { name: 'Ungroup' }).click();
+  const apart = await bar();
+  await page.getByLabel('Words').fill('A much, much longer place name now');
+  await page.waitForTimeout(100);
+  expect(await bar()).toEqual(apart);
 });
 
 test('a template over work asks: add on top, replace, or new project', async ({
