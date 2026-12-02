@@ -1,5 +1,6 @@
 // The editor: the frame in the middle, tools to the left, the selected layer's settings to the
 // right, the timeline below. Changes save themselves.
+import { ABOUT_HTML } from '../about';
 import { spans, stateAt } from '../anim';
 import { download, exportMp4, exportPng, Cancelled } from '../exporter';
 import {
@@ -21,6 +22,7 @@ import {
   type LayoutId,
 } from '../grid';
 import { History } from '../history';
+import { copyLink, emailLink, openShareSheet } from '../share';
 import {
   ASPECTS,
   KEYS,
@@ -754,6 +756,26 @@ export class Editor {
       this.redoBtn,
       h(
         'button',
+        {
+          class: 'icon-btn',
+          title: 'Share',
+          'aria-label': 'Share',
+          onclick: () => void this.share(),
+        },
+        iconFor('share'),
+      ),
+      h(
+        'button',
+        {
+          class: 'icon-btn',
+          title: 'About',
+          'aria-label': 'About',
+          onclick: () => this.openAbout(),
+        },
+        iconFor('info'),
+      ),
+      h(
+        'button',
         { class: 'btn primary', onclick: () => this.openExport() },
         iconFor('download'),
         'Export',
@@ -1200,6 +1222,39 @@ export class Editor {
     document.body.append(d);
     d.showModal();
     return d;
+  }
+
+  /** The browser's share sheet, or a link to copy and an email where there isn't one. */
+  private async share(): Promise<void> {
+    if (await openShareSheet()) return;
+    const status = h('p', { class: 'status', role: 'status' });
+    this.dialog(
+      'Share',
+      h(
+        'div',
+        { class: 'row' },
+        h(
+          'button',
+          {
+            class: 'btn primary',
+            onclick: async () => {
+              status.textContent = (await copyLink())
+                ? 'Link copied.'
+                : 'Couldn’t copy the link.';
+            },
+          },
+          'Copy link',
+        ),
+        h('a', { class: 'btn', href: emailLink() }, 'Send an email'),
+      ),
+      status,
+    );
+  }
+
+  private openAbout(): void {
+    const body = h('div', { class: 'about' });
+    body.innerHTML = ABOUT_HTML;
+    this.dialog('About Overlay Maker', body);
   }
 
   private openExport(): void {

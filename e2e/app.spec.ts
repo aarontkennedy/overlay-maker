@@ -558,3 +558,23 @@ test('a short window keeps everything above the timeline', async ({ page }) => {
     page.locator('.tools').getByRole('button', { name: 'Video', exact: true }),
   ).toBeInViewport();
 });
+
+test('share and about', async ({ page }) => {
+  // Without a share sheet, Share offers a link to copy and an email.
+  await page.evaluate(() =>
+    Reflect.deleteProperty(Navigator.prototype, 'share'),
+  );
+  await page.getByRole('button', { name: 'Share' }).click();
+  const share = page.getByRole('dialog', { name: 'Share' });
+  await expect(
+    share.getByRole('link', { name: 'Send an email' }),
+  ).toHaveAttribute('href', /^mailto:\?subject=/);
+  await share.getByRole('button', { name: 'Close' }).click();
+
+  await page.getByRole('button', { name: 'About' }).click();
+  const about = page.getByRole('dialog', { name: 'About Overlay Maker' });
+  await expect(about.getByRole('heading', { name: 'Privacy' })).toBeVisible();
+  await expect(
+    about.getByRole('link', { name: 'Email feedback' }),
+  ).toBeVisible();
+});
