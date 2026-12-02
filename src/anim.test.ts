@@ -171,3 +171,33 @@ describe('transitions', () => {
     expect(stateAt(l, 0.75, FRAME).opacity).toBeCloseTo(0.5);
   });
 });
+
+describe('routes', () => {
+  const route = (over: Partial<Layer> = {}) =>
+    layer({
+      kind: 'route',
+      start: 0,
+      end: 6,
+      hold: 1,
+      enter: tr('fade', 1),
+      exit: tr('fade', 1),
+      ...over,
+    });
+
+  it('draw once in, and are whole `hold` seconds before going out', () => {
+    const l = route();
+    // Drawing runs from 1 s (in) to 4 s (6 − 1 out − 1 hold).
+    expect(stateAt(l, 0.5, FRAME).drawn).toBe(0);
+    expect(stateAt(l, 2.5, FRAME).drawn).toBeCloseTo(0.5);
+    expect(stateAt(l, 4.5, FRAME).drawn).toBe(1);
+    expect(stateAt(l, null, FRAME).drawn).toBe(1);
+  });
+
+  it('show whole when there’s no time left to draw them', () => {
+    expect(stateAt(route({ hold: 10 }), 2, FRAME).drawn).toBe(1);
+  });
+
+  it('leave other layers alone', () => {
+    expect(stateAt(layer(), 2, FRAME).drawn).toBe(1);
+  });
+});

@@ -34,6 +34,17 @@ by one where a browser can't decode a clip that way. Clips are kept in the brows
 file storage, so they're there next time; if a browser can't keep one, its cell offers
 **Find video…**.
 
+### Route maps
+
+**Route** draws a paddle route as it goes: the line grows to a moving dot, the rest of the
+route shows faintly ahead, waypoints are named as they're reached, and the distance counts up
+in kilometres or miles. Load a GPX file (Garmin Connect: the activity's settings, then
+**Export to GPX**), drop one on the frame, or paste coordinates, latitude first:
+`[[44.928, -93.303], [44.930, -93.300]]`. A GPX track with times can be paced by the clock,
+with stops left out, rather than by distance. The route fits its box, north up: resize the box
+for an inset, and give it a background colour or leave it on the key colour. Tracks stay on
+the computer.
+
 ### In iMovie
 
 Put the exported overlay above your clip in the timeline. In the video overlay settings,

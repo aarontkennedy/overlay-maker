@@ -12,6 +12,8 @@ export interface State {
   reveal: number;
   /** How many of the text's characters show (typewriter); Infinity for all. */
   chars: number;
+  /** How much of a route is drawn (0 to 1). */
+  drawn: number;
 }
 
 const SHOWN: State = {
@@ -22,6 +24,7 @@ const SHOWN: State = {
   scale: 1,
   reveal: 1,
   chars: Infinity,
+  drawn: 1,
 };
 const HIDDEN: State = { ...SHOWN, visible: false, opacity: 0 };
 
@@ -131,6 +134,14 @@ export function stateAt(
     s = progress(s, l.enter, (t - l.start) / a, l, frame);
   if (b > 0 && t > l.end - b)
     s = progress(s, l.exit, (l.end - t) / b, l, frame);
+  if (l.kind === 'route') {
+    // A route draws once it's in, and is whole `hold` seconds before it starts out.
+    const from = l.start + a;
+    const to = l.end - b - Math.max(0, l.hold);
+    const drawn =
+      to > from ? Math.min(1, Math.max(0, (t - from) / (to - from))) : 1;
+    s = { ...s, drawn };
+  }
   return s;
 }
 

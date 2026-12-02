@@ -3,6 +3,14 @@
 import { stateAt, type State } from './anim';
 import { cover } from './grid';
 import { frameOf, type Layer, type Project } from './model';
+import {
+  along,
+  formatDistance,
+  prepare,
+  type Pacing,
+  type Prepared,
+  type Route,
+} from './route';
 
 export type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 /** What to draw for images (by their asset id) and videos (by their layer id, this moment's frame). */
@@ -189,6 +197,137 @@ function drawShape(ctx: Ctx, l: Layer, images: Images, shadow: () => void) {
   }
 }
 
+// Preparing a route takes a moment: keep it while the route and its pacing stay the same.
+const prepared = new WeakMap<Route, Map<Pacing, Prepared>>();
+function prepped(route: Route, pacing: Pacing): Prepared {
+  let byPacing = prepared.get(route);
+  if (!byPacing) prepared.set(route, (byPacing = new Map()));
+  let p = byPacing.get(pacing);
+  if (!p) byPacing.set(pacing, (p = prepare(route, pacing)));
+  return p;
+}
+
+/**
+ * A route in its box: drawn as far as `s.drawn`, with a dot at its head, the rest faintly
+ * ahead, waypoints named as they're reached, and the distance so far.
+ */
+function drawRoute(ctx: Ctx, l: Layer, s: State, shadow: () => void) {
+  const { w, h } = l;
+  if (l.fill) {
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -h / 2, w, h, Math.min(l.radius, w / 2, h / 2));
+    ctx.fillStyle = l.fill;
+    ctx.fill();
+  }
+  if (!l.route?.points.length) return;
+  const p = prepped(l.route, l.pacing);
+  const n = p.xy.length;
+
+  // Fit the route in the box, north up, keeping its shape, with room for the counter.
+  const sw = l.strokeWidth;
+  const pad = Math.min(w, h) * 0.08 + sw;
+  const below = l.units ? l.size * 1.4 : 0;
+  let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const [x, y] of p.xy) {
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y);
+    y1 = Math.max(y1, y);
+  }
+  const room = {
+    w: Math.max(1, w - 2 * pad),
+    h: Math.max(1, h - 2 * pad - below),
+  };
+  const k = Math.min(
+    x1 > x0 ? room.w / (x1 - x0) : Infinity,
+    y1 > y0 ? room.h / (y1 - y0) : Infinity,
+  );
+  const scale = Number.isFinite(k) ? k : 1;
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
+  const midY = -below / 2;
+  const at = ([x, y]: [number, number]): [number, number] => [
+    (x - cx) * scale,
+    midY - (y - cy) * scale,
+  ];
+  const pts = p.xy.map(at);
+
+  const total = p.pace[n - 1];
+  const target = s.drawn * total;
+  const { i, f } = along(p.pace, target);
+  const head: [number, number] =
+    n > 1
+      ? [
+          pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f,
+          pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f,
+        ]
+      : pts[0];
+  const metres = n > 1 ? p.dist[i] + (p.dist[i + 1] - p.dist[i]) * f : 0;
+
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = sw;
+  ctx.strokeStyle = l.stroke;
+  const path = (to: number, end?: [number, number]) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let j = 1; j <= to; j++) ctx.lineTo(pts[j][0], pts[j][1]);
+    if (end) ctx.lineTo(end[0], end[1]);
+  };
+  if (l.ghost && n > 1 && sw > 0) {
+    ctx.save();
+    ctx.globalAlpha *= 0.4;
+    ctx.strokeStyle = l.ink;
+    path(n - 1);
+    ctx.stroke();
+    ctx.restore();
+  }
+  shadow();
+  if (n > 1 && sw > 0) {
+    path(i, head);
+    ctx.stroke();
+  }
+  const dot = ([x, y]: [number, number], r: number, ring = 0) => {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = l.ink;
+    ctx.fill();
+    if (ring) {
+      ctx.lineWidth = ring;
+      ctx.strokeStyle = l.stroke;
+      ctx.stroke();
+    }
+  };
+  const r = Math.max(4, sw);
+  dot(pts[0], r * 0.7);
+
+  ctx.fillStyle = l.ink;
+  ctx.textBaseline = 'middle';
+  if (l.labels) {
+    const small = { ...l, size: Math.round(l.size * 0.7) };
+    for (const m of p.marks) {
+      if (m.at > target + 1e-6) continue;
+      const [mx, my] = at(m.xy);
+      dot([mx, my], r * 0.6);
+      ctx.font = fontOf(small);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = l.ink;
+      ctx.fillText(m.name, mx + r * 1.4, my);
+    }
+  }
+  dot(head, r * 1.2, Math.max(2, sw * 0.4));
+  if (l.units) {
+    ctx.font = fontOf(l);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = l.ink;
+    ctx.fillText(
+      formatDistance(metres, l.units),
+      -w / 2 + pad - sw,
+      h / 2 - pad + sw - l.size * 0.5,
+    );
+  }
+}
+
 export function drawLayer(
   ctx: Ctx,
   l: Layer,
@@ -228,6 +367,7 @@ export function drawLayer(
     ctx.shadowOffsetY = l.shadowY * k * s.scale;
   };
   if (l.kind === 'text') drawText(ctx, l, s, shadow);
+  else if (l.kind === 'route') drawRoute(ctx, l, s, shadow);
   else drawShape(ctx, l, images, shadow);
   ctx.restore();
 }

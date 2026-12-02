@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx creator="Overlay Maker test" version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><time>2026-07-01T14:00:00.000Z</time></metadata>
+  <wpt lat="45.0000" lon="-93.0000"><name>Put-in</name></wpt>
+  <wpt lat="45.0100" lon="-92.9900"><name>Portage</name></wpt>
+  <trk>
+    <name>Test Lake Paddling</name>
+    <type>paddling</type>
+    <trkseg>
+      <trkpt lat="45.0000" lon="-93.0000"><ele>300.0</ele><time>2026-07-01T14:00:00.000Z</time></trkpt>
+      <trkpt lat="45.0050" lon="-92.9980"><ele>300.0</ele><time>2026-07-01T14:06:00.000Z</time></trkpt>
+      <trkpt lat="45.0100" lon="-92.9900"><ele>300.0</ele><time>2026-07-01T14:14:00.000Z</time></trkpt>
+      <trkpt lat="45.0120" lon="-92.9800"><ele>301.0</ele><time>2026-07-01T14:30:00.000Z</time></trkpt>
+      <trkpt lat="45.0080" lon="-92.9700"><ele>300.0</ele><time>2026-07-01T14:38:00.000Z</time></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

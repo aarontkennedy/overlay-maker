@@ -22,6 +22,13 @@ import {
   type LayoutId,
 } from '../grid';
 import { History } from '../history';
+import {
+  parseCoords,
+  parseGpx,
+  RouteError,
+  simplify,
+  type Route,
+} from '../route';
 import { copyLink, emailLink, openShareSheet } from '../share';
 import {
   ASPECTS,
@@ -70,6 +77,7 @@ const TOOLS: { kind: Kind; label: string }[] = [
   { kind: 'arrow', label: 'Arrow' },
   { kind: 'image', label: 'Image' },
   { kind: 'video', label: 'Video' },
+  { kind: 'route', label: 'Route' },
 ];
 
 async function loadImage(
@@ -161,6 +169,13 @@ export class Editor {
     multiple: true,
     hidden: true,
   });
+  private gpxInput = h('input', {
+    type: 'file',
+    accept: '.gpx,application/gpx+xml',
+    hidden: true,
+  });
+  /** The route layer a chosen GPX file goes to (or none, for a new one). */
+  private routeTarget: string | null = null;
   /** The video layer a chosen file goes to (or none, to fill empty cells). */
   private videoTarget: string | null = null;
   private css = 1; // CSS pixels per frame unit
@@ -363,6 +378,8 @@ export class Editor {
       return;
     }
     const l = newLayer(kind, this.project);
+    // A route fills the frame, so it takes the untouched sample title's place.
+    if (kind === 'route' && isUntouched(this.project)) this.project.layers = [];
     this.insert(l);
   }
 
@@ -401,6 +418,84 @@ export class Editor {
     l.asset = id;
     l.name = name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Image';
     this.insert(l);
+  }
+
+  /** Asks for a GPX file: for one route layer, or for a new one. */
+  chooseGpx(layerId: string | null): void {
+    this.routeTarget = layerId;
+    this.gpxInput.click();
+  }
+
+  async loadGpx(file: File, target?: Layer): Promise<void> {
+    let route: Route;
+    try {
+      const name = file.name.replace(/\.[^.]+$/, '');
+      route = simplify(parseGpx(await file.text(), name));
+    } catch (e) {
+      alert(
+        `“${file.name}” couldn’t be read. ${e instanceof RouteError ? e.message : ''}`,
+      );
+      return;
+    }
+    this.setRoute(route, target);
+  }
+
+  /** Puts a route in a route layer, or in a new one. */
+  setRoute(route: Route, target?: Layer): void {
+    const l = target ?? newLayer('route', this.project);
+    if (!target || l.name === 'Route' || l.name === l.route?.name)
+      l.name = route.name.slice(0, 40) || 'Route';
+    l.route = route;
+    if (!route.times) l.pacing = 'distance';
+    if (!target) {
+      if (isUntouched(this.project)) this.project.layers = [];
+      return this.insert(l);
+    }
+    this.selected = l.id;
+    this.changed({ structure: true });
+  }
+
+  /** Coordinates typed or pasted in, latitude first, as a route. */
+  pasteRoute(layerId: string): void {
+    const box = h('textarea', {
+      rows: 8,
+      'aria-label': 'Coordinates',
+      placeholder: '[[44.928, -93.304], [44.925, -93.299]]',
+      spellcheck: false,
+    });
+    const status = h('p', { class: 'status', role: 'status' });
+    const use = () => {
+      const l = this.layer(layerId);
+      if (!l) return d.close();
+      try {
+        const points = parseCoords(box.value);
+        this.setRoute(
+          {
+            name: l.route?.name ?? 'Route',
+            points,
+            times: null,
+            waypoints: [],
+          },
+          l,
+        );
+        d.close();
+      } catch (e) {
+        status.textContent =
+          e instanceof RouteError ? e.message : 'Those couldn’t be read.';
+      }
+    };
+    const d = this.dialog(
+      'Paste a route',
+      box,
+      status,
+      h(
+        'div',
+        { class: 'row' },
+        h('button', { class: 'btn primary', onclick: use }, 'Use'),
+      ),
+    );
+    d.classList.add('coords');
+    box.focus();
   }
 
   /** Asks for video files: for one layer, or to fill the empty cells. */
@@ -800,6 +895,14 @@ export class Editor {
         await this.addImage(f, f.name);
       this.fileInput.value = '';
     });
+    this.gpxInput.addEventListener('change', async () => {
+      const file = this.gpxInput.files?.[0];
+      this.gpxInput.value = '';
+      const target = this.routeTarget
+        ? this.layer(this.routeTarget)
+        : undefined;
+      if (file) await this.loadGpx(file, target);
+    });
     this.videoInput.addEventListener('change', async () => {
       const files = Array.from(this.videoInput.files ?? []);
       this.videoInput.value = '';
@@ -843,6 +946,7 @@ export class Editor {
       ),
       this.fileInput,
       this.videoInput,
+      this.gpxInput,
     );
   }
 
@@ -881,8 +985,11 @@ export class Editor {
       for (const f of files)
         if (f.type.startsWith('image/') || /\.svg$/i.test(f.name))
           await this.addImage(f, f.name);
-      // A clip dropped on a cell goes in that cell.
+      // A clip dropped on a cell goes in that cell, and a track on a route goes in it.
       const under = hit(this.project.layers, this.point(e));
+      for (const f of files)
+        if (/\.gpx$/i.test(f.name))
+          await this.loadGpx(f, under?.kind === 'route' ? under : undefined);
       await this.placeVideos(
         videos,
         under?.kind === 'video' ? under : undefined,

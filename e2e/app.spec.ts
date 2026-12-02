@@ -595,3 +595,36 @@ test('share and about', async ({ page }) => {
     about.getByRole('link', { name: 'Email feedback' }),
   ).toBeVisible();
 });
+
+test('route: paste coordinates, then load a GPX track', async ({ page }) => {
+  await page.locator('.tools').getByRole('button', { name: 'Route' }).click();
+  // A route fills the frame, so it takes the sample title's place.
+  expect((await layers(page)).map((l) => l.kind)).toEqual(['route']);
+  await expect(page.locator('.panel')).toContainText('No route');
+
+  await page.getByRole('button', { name: 'Paste coordinates…' }).click();
+  const paste = page.getByRole('dialog', { name: 'Paste a route' });
+  await paste.getByLabel('Coordinates').fill('[[44.92, -93.30], [44.93]]');
+  await paste.getByRole('button', { name: 'Use' }).click();
+  await expect(paste.getByRole('status')).toContainText('pair up');
+  await paste
+    .getByLabel('Coordinates')
+    .fill('[\n[44.928,-93.303],\n[44.930,-93.300],\n[44.935,-93.296]\n]');
+  await paste.getByRole('button', { name: 'Use' }).click();
+  await expect(paste).toHaveCount(0);
+  await expect(page.locator('.panel')).toContainText('3 points · 1.0 km');
+
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button', { name: 'Load GPX…' }).click(),
+  ]);
+  await chooser.setFiles('e2e/fixtures/paddle.gpx');
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
+    'Test Lake Paddling',
+  );
+  await expect(page.locator('.panel')).toContainText('5 points · 3.1 km');
+  await page.getByLabel('Pacing').selectOption('time');
+  await page.getByRole('combobox', { name: /^Distance/ }).selectOption('mi');
+  await expect(page.getByLabel('Waypoint names')).toBeChecked();
+  await expect(page.locator('.panel')).toContainText('1.9 mi');
+});

@@ -2,6 +2,14 @@
 // dragged on the frame.
 import { nearKey } from '../color';
 import {
+  cumulative,
+  formatDistance,
+  PACINGS,
+  UNITS,
+  type Pacing,
+  type Units,
+} from '../route';
+import {
   EASES,
   EFFECTS,
   type Align,
@@ -376,6 +384,92 @@ export function buildPanel(ed: Editor, el: HTMLElement) {
         ),
       );
     }
+    if (l.kind === 'route') {
+      const r = l.route;
+      const length = r ? cumulative(r.points).at(-1)! : 0;
+      const info = h('span', { class: 'meta' });
+      syncs.push(
+        () =>
+          (info.textContent = r
+            ? `${r.points.length} points · ${formatDistance(length, l.units || 'km')}`
+            : 'No route'),
+      );
+      parts.push(
+        section(
+          'Route',
+          h(
+            'div',
+            { class: 'clip-file' },
+            info,
+            h(
+              'div',
+              { class: 'row' },
+              h(
+                'button',
+                { class: 'btn', onclick: () => ed.chooseGpx(l.id) },
+                'Load GPX…',
+              ),
+              h(
+                'button',
+                { class: 'btn', onclick: () => ed.pasteRoute(l.id) },
+                'Paste coordinates…',
+              ),
+            ),
+          ),
+          grid(
+            choice(
+              'Distance',
+              Object.entries(UNITS) as [Units, string][],
+              () => l.units,
+              (v) => (l.units = v),
+            ),
+            choice(
+              'Pacing',
+              (Object.entries(PACINGS) as [Pacing, string][]).filter(
+                ([p]) => p === 'distance' || r?.times,
+              ),
+              () => l.pacing,
+              (v) => (l.pacing = v),
+            ),
+          ),
+          num(
+            'Hold at end',
+            () => l.hold,
+            (n) => (l.hold = n),
+            { step: 0.1, min: 0, max: 60, unit: 's' },
+          ),
+          check(
+            'Route ahead',
+            () => l.ghost,
+            (b) => (l.ghost = b),
+          ),
+          r?.waypoints.length
+            ? check(
+                'Waypoint names',
+                () => l.labels,
+                (b) => (l.labels = b),
+              )
+            : null,
+          color(
+            'Words',
+            () => l.ink,
+            (c) => (l.ink = c),
+          ),
+          choice(
+            'Font',
+            fonts.map((f) => [f, f] as [string, string]),
+            () => l.font,
+            (v) => (l.font = v),
+          ),
+          num(
+            'Text size',
+            () => l.size,
+            (n) => (l.size = n),
+            { min: 4, max: 400 },
+          ),
+        ),
+      );
+    }
     if (isText) {
       parts.push(
         section(
@@ -439,7 +533,7 @@ export function buildPanel(ed: Editor, el: HTMLElement) {
       );
     }
     const look: (Node | null)[] = [];
-    if (isLine) {
+    if (isLine || l.kind === 'route') {
       look.push(
         color(
           'Colour',
@@ -453,6 +547,22 @@ export function buildPanel(ed: Editor, el: HTMLElement) {
           { min: 0, max: 400 },
         ),
       );
+      if (l.kind === 'route')
+        look.push(
+          color(
+            'Background',
+            () => l.fill,
+            (c) => (l.fill = c),
+            true,
+            '#1d2027',
+          ),
+          num(
+            'Corners',
+            () => l.radius,
+            (n) => (l.radius = n),
+            { min: 0, max: 2000 },
+          ),
+        );
     } else if (l.kind !== 'image') {
       look.push(
         color(

@@ -59,6 +59,8 @@ export const ICONS = {
     'M3.5 6.5A1.5 1.5 0 0 1 5 5h4.5l2 2.5H19a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18z',
   download: 'M12 4v11M7 10.5l5 5 5-5M5 20h14',
   close: 'M6 6l12 12M18 6L6 18',
+  route:
+    'M5 18.5c3.5 0 3-6 7-6s3.5-6 7-6<circle cx="5" cy="18.5" r="2"/><circle class="fill" cx="19" cy="6.5" r="2"/>',
   share:
     '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.5l6.8-4M8.6 13.5l6.8 4"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 11v6"/><circle class="fill" cx="12" cy="7.5" r="1"/>',

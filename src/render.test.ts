@@ -348,3 +348,82 @@ describe('video cells', () => {
     expect(stroke.stroke).toBe('#ffffff');
   });
 });
+
+describe('routes', () => {
+  const r = {
+    name: 'Loop',
+    points: [
+      [45, -93],
+      [45.01, -93],
+      [45.01, -92.98],
+    ] as [number, number][],
+    times: null,
+    waypoints: [
+      { name: 'Camp', lat: 45.01, lon: -93 },
+      { name: 'Portage', lat: 45.01, lon: -92.98 },
+    ],
+  };
+  const route = (over: Partial<Layer> = {}) =>
+    layer('route', { w: 1000, h: 600, x: 500, y: 300, route: r, ...over });
+
+  it('draw as far as they’ve got, with the distance so far and the waypoints reached', () => {
+    const { ctx, calls } = fakeCtx();
+    const l = route();
+    drawLayer(ctx, l, { ...stateAt(l, null, FRAME), drawn: 0.5 }, 1, new Map());
+    const texts = calls
+      .filter((c) => c.name === 'fillText')
+      .map((c) => c.args[0]);
+    // Half of the route’s 2.68 km is about 1.3 km, just past the camp.
+    expect(texts).toEqual(['Camp', '1.3 km']);
+    // The faint route ahead, then the route so far in its colour.
+    const strokes = calls.filter((c) => c.name === 'stroke');
+    expect(strokes[0].alpha).toBeCloseTo(0.4);
+    expect(strokes[0].stroke).toBe('#ffffff');
+    expect(strokes[1].stroke).toBe('#ff8a00');
+    expect(strokes[1].alpha).toBe(1);
+  });
+
+  it('fit inside their box, north up', () => {
+    const { ctx, calls } = fakeCtx();
+    const l = route({ units: '', ghost: false });
+    drawLayer(ctx, l, stateAt(l, null, FRAME), 1, new Map());
+    const pts = calls
+      .filter((c) => c.name === 'moveTo' || c.name === 'lineTo')
+      .map((c) => c.args as number[]);
+    for (const [x, y] of pts) {
+      expect(Math.abs(x)).toBeLessThanOrEqual(500);
+      expect(Math.abs(y)).toBeLessThanOrEqual(300);
+    }
+    // Going north is going up the frame.
+    expect(pts[1][1]).toBeLessThan(pts[0][1]);
+    expect(calls.filter((c) => c.name === 'fillText')).toHaveLength(2);
+  });
+
+  it('draw a single point as a dot, a background when they have one, and nothing without a route', () => {
+    const one = fakeCtx();
+    const l = route({
+      route: { ...r, points: [[45, -93]], waypoints: [] },
+      fill: '#1d2027',
+      units: 'mi',
+    });
+    drawLayer(one.ctx, l, stateAt(l, null, FRAME), 1, new Map());
+    expect(one.names()).not.toContain('lineTo');
+    expect(one.names()).toContain('arc');
+    expect(one.calls.find((c) => c.name === 'fillText')?.args[0]).toBe(
+      '0.0 mi',
+    );
+    expect(one.calls.find((c) => c.name === 'fill')?.fill).toBe('#1d2027');
+
+    const none = fakeCtx();
+    const empty = route({ route: null });
+    drawLayer(none.ctx, empty, stateAt(empty, null, FRAME), 1, new Map());
+    expect(none.names()).not.toContain('arc');
+  });
+
+  it('hide waypoint names when asked', () => {
+    const { ctx, calls } = fakeCtx();
+    const l = route({ labels: false, units: '' });
+    drawLayer(ctx, l, stateAt(l, null, FRAME), 1, new Map());
+    expect(calls.filter((c) => c.name === 'fillText')).toHaveLength(0);
+  });
+});

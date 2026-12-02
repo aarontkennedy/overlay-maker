@@ -1,6 +1,7 @@
 // A project: a frame of a chosen shape on a key colour, and the layers drawn on it. Layers
 // are in frame units (the frame's short side is 1080), positioned by their centre, and drawn
 // in order: the first is at the back.
+import type { Pacing, Route, Units } from './route';
 
 export const ASPECTS = {
   '16:9': { w: 1920, h: 1080, label: '16:9 Landscape' },
@@ -21,7 +22,7 @@ export const KEYS = [
 ] as const;
 
 export type Kind =
-  'text' | 'rect' | 'ellipse' | 'line' | 'arrow' | 'image' | 'video';
+  'text' | 'rect' | 'ellipse' | 'line' | 'arrow' | 'image' | 'video' | 'route';
 
 /** A video file a layer plays: what it is, to find it again, and its size and length. */
 export interface Media {
@@ -105,6 +106,16 @@ export interface Layer {
   zoom: number;
   panX: number;
   panY: number;
+  /** Route: the track, drawn in `stroke` at `strokeWidth` over `fill`; how it's paced; the
+   * distance counter's units; whether the route ahead shows faintly and waypoints are named;
+   * how long it holds once drawn (seconds); and the colour of its words. */
+  route: Route | null;
+  pacing: Pacing;
+  units: Units;
+  ghost: boolean;
+  labels: boolean;
+  hold: number;
+  ink: string;
   /** Seconds from the start of the video. */
   start: number;
   end: number;
@@ -138,6 +149,7 @@ const NAMES: Record<Kind, string> = {
   arrow: 'Arrow',
   image: 'Image',
   video: 'Video',
+  route: 'Route',
 };
 
 /** A new layer of a kind, in the middle of the frame, showing for the whole video. */
@@ -176,6 +188,13 @@ export function newLayer(kind: Kind, project: Project): Layer {
     zoom: 1,
     panX: 0,
     panY: 0,
+    route: null,
+    pacing: 'distance',
+    units: 'km',
+    ghost: true,
+    labels: true,
+    hold: 1,
+    ink: '#ffffff',
     start: 0,
     end: project.duration,
     enter: { effect: 'fade', duration: 0.5, ease: 'ease-out' },
@@ -210,6 +229,23 @@ export function newLayer(kind: Kind, project: Project): Layer {
         stroke: '#ffffff',
         enter: { effect: 'none', duration: 0.5, ease: 'ease-out' },
         exit: { effect: 'none', duration: 0.5, ease: 'ease-out' },
+      };
+    }
+    case 'route': {
+      // Fills the frame on the key colour; resize it for an inset.
+      const { w, h } = frameOf(project);
+      return {
+        ...base,
+        w,
+        h,
+        fill: '',
+        stroke: '#ff8a00',
+        strokeWidth: 10,
+        size: 56,
+        shadow: true,
+        shadowColor: '#15181c',
+        shadowX: 3,
+        shadowY: 3,
       };
     }
   }
