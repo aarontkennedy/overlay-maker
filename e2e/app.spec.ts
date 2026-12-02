@@ -172,14 +172,12 @@ test('projects: deleting the only one leaves a blank one', async ({ page }) => {
   await page.getByLabel('Project name').fill('Only');
   await page.locator('.tools').getByRole('button', { name: 'Box' }).click();
   await page.getByRole('button', { name: 'Projects' }).click();
-  let asked = '';
-  page.once('dialog', (d) => {
-    asked = d.message();
-    void d.accept();
-  });
+  const asking = page.waitForEvent('dialog');
   await page.getByRole('button', { name: 'Delete Only' }).click();
+  const ask = await asking;
+  expect(ask.message()).toContain('A blank project will take its place.');
+  await ask.accept();
   await expect(page.locator('.projects li')).toHaveCount(1);
-  expect(asked).toContain('A blank project will take its place.');
   await expect(page.locator('.projects li')).not.toContainText('Only');
   await expect(page.getByLabel('Project name')).toHaveValue('Untitled');
   expect((await layers(page)).map((l) => l.kind)).toEqual(['text']);
@@ -295,10 +293,10 @@ test('a template over work asks: add on top, replace, or new project', async ({
 
   await page.locator('.tools').getByRole('button', { name: 'Box' }).click();
   await pick('Add on top');
-  expect(await kinds()).toEqual(['text', 'rect', 'rect', 'text', 'text']);
+  await expect.poll(kinds).toEqual(['text', 'rect', 'rect', 'text', 'text']);
 
   await pick('Replace');
-  expect(await kinds()).toEqual(['rect', 'text', 'text']);
+  await expect.poll(kinds).toEqual(['rect', 'text', 'text']);
   // Undo brings the work back.
   await page.getByRole('button', { name: 'Undo' }).click();
   expect(await kinds()).toEqual(['text', 'rect', 'rect', 'text', 'text']);
@@ -307,12 +305,14 @@ test('a template over work asks: add on top, replace, or new project', async ({
     () => (window.editor.project as unknown as { id: string }).id,
   );
   await pick('New project');
-  expect(
-    await page.evaluate(
-      () => (window.editor.project as unknown as { id: string }).id,
-    ),
-  ).not.toBe(first);
-  expect(await kinds()).toEqual(['rect', 'text', 'text']);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window.editor.project as unknown as { id: string }).id,
+      ),
+    )
+    .not.toBe(first);
+  await expect.poll(kinds).toEqual(['rect', 'text', 'text']);
   await page.getByRole('button', { name: 'Projects' }).click();
   await expect(page.locator('.projects li')).toHaveCount(2);
 });
