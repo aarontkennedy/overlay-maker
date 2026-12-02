@@ -12,7 +12,9 @@ projects in the browser, and sends nothing anywhere.
    videos), or add your own text, boxes, circles, lines, arrows and images. Drag them to move them, drag the
    handles to resize them, and drag the round handle to turn them. Hold Shift to snap the turn
    to 15°, and Alt to stop the middle snapping to the frame's centre lines. A template's
-   layers move together; Ungroup lets them move on their own.
+   layers move together; Ungroup lets them move on their own. Picking a template or grid
+   when the video already has layers asks whether to add it on top, replace the layers
+   (undo brings them back) or start a new project with it.
 3. On the timeline, drag a layer's bar to move it in time, or its ends to trim it. Give it an
    effect in and out: fade, slide, pop, grow, wipe or typewriter.
 4. Export a PNG (on the key colour, or see-through) or an MP4 video on the key colour.

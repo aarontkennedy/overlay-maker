@@ -291,6 +291,54 @@ export class Editor {
     this.changed({ structure: true });
   }
 
+  /**
+   * Puts a grid or template in. Over work already there, asks whether to add it on top,
+   * replace the work (undo brings it back), or start a new project with it.
+   */
+  place(apply: () => void): void {
+    const p = this.project;
+    if (p.layers.length === 0 || isUntouched(p)) return apply();
+    const choose = (how: () => Promise<void> | void) => async () => {
+      d.close();
+      await how();
+      apply();
+    };
+    const d = this.dialog(
+      'This video has layers',
+      h(
+        'div',
+        { class: 'row choices' },
+        h('button', { class: 'btn', onclick: choose(() => {}) }, 'Add on top'),
+        h(
+          'button',
+          {
+            class: 'btn',
+            onclick: choose(() => {
+              this.project.layers = [];
+              this.selected = null;
+            }),
+          },
+          'Replace',
+        ),
+        h(
+          'button',
+          { class: 'btn primary', onclick: choose(() => this.newProject()) },
+          'New project',
+        ),
+      ),
+    );
+  }
+
+  /** Starts an empty project in the same frame shape, size and key colour. */
+  async newProject(): Promise<void> {
+    const p = newProject();
+    setAspect(p, this.project.aspect);
+    p.scale = this.project.scale;
+    p.key = this.project.key;
+    await saveProject(p);
+    this.load(p, true);
+  }
+
   /** Adds a template's layers, in place of the starting sample title if it's untouched. */
   addTemplate(t: Template): void {
     const layers = t.build(this.project, this.measureText);
@@ -1019,8 +1067,8 @@ export class Editor {
             class: 'tpl',
             'data-layout': id,
             onclick: () => {
-              this.addGrid(id, gap, background, labels);
               d.close();
+              this.place(() => this.addGrid(id, gap, background, labels));
             },
           },
           canvas,
@@ -1113,8 +1161,8 @@ export class Editor {
                 class: 'tpl',
                 'data-template': t.id,
                 onclick: () => {
-                  this.addTemplate(t);
                   d.close();
+                  this.place(() => this.addTemplate(t));
                 },
               },
               canvas,
@@ -1337,12 +1385,7 @@ export class Editor {
       await render();
     };
     const fresh = async () => {
-      const p = newProject();
-      setAspect(p, this.project.aspect);
-      p.scale = this.project.scale;
-      p.key = this.project.key;
-      await saveProject(p);
-      this.load(p, true);
+      await this.newProject();
       d.close();
     };
     const d = this.dialog(

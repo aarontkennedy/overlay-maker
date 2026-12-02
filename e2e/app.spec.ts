@@ -263,17 +263,41 @@ test('templates: add one, move it as a group, then ungroup', async ({
   expect(apart[0].x).toBe(after[0].x);
 });
 
-test('templates are added beside work already there', async ({ page }) => {
+test('a template over work asks: add on top, replace, or new project', async ({
+  page,
+}) => {
+  const pick = async (how: string) => {
+    await page.getByRole('button', { name: 'Templates' }).click();
+    await page.locator('[data-template=portage]').click();
+    const ask = page.getByRole('dialog', { name: 'This video has layers' });
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: how }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  };
+  const kinds = async () => (await layers(page)).map((l) => l.kind);
+
   await page.locator('.tools').getByRole('button', { name: 'Box' }).click();
-  await page.getByRole('button', { name: 'Templates' }).click();
-  await page.locator('[data-template=portage]').click();
-  expect((await layers(page)).map((l) => l.kind)).toEqual([
-    'text',
-    'rect',
-    'rect',
-    'text',
-    'text',
-  ]);
+  await pick('Add on top');
+  expect(await kinds()).toEqual(['text', 'rect', 'rect', 'text', 'text']);
+
+  await pick('Replace');
+  expect(await kinds()).toEqual(['rect', 'text', 'text']);
+  // Undo brings the work back.
+  await page.getByRole('button', { name: 'Undo' }).click();
+  expect(await kinds()).toEqual(['text', 'rect', 'rect', 'text', 'text']);
+
+  const first = await page.evaluate(
+    () => (window.editor.project as unknown as { id: string }).id,
+  );
+  await pick('New project');
+  expect(
+    await page.evaluate(
+      () => (window.editor.project as unknown as { id: string }).id,
+    ),
+  ).not.toBe(first);
+  expect(await kinds()).toEqual(['rect', 'text', 'text']);
+  await page.getByRole('button', { name: 'Projects' }).click();
+  await expect(page.locator('.projects li')).toHaveCount(2);
 });
 
 /**
@@ -366,10 +390,11 @@ test('grid: labels come as words grouped with the clips', async ({ page }) => {
   await page.getByRole('button', { name: 'Grid' }).click();
   await page.getByLabel('Labels').selectOption('title');
   await page.locator('[data-layout=side]').click();
-  const titles = await page.evaluate(() =>
-    window.editor.project.layers.filter((l) => l.text === 'Title'),
+  await page.getByRole('button', { name: 'Replace' }).click();
+  const kinds = await page.evaluate(() =>
+    window.editor.project.layers.map((l) => l.text || l.kind),
   );
-  expect(titles).toHaveLength(1);
+  expect(kinds).toEqual(['video', 'video', 'Title']);
 });
 
 test('grid: four clips, each from its own point, export frame for frame', async ({
