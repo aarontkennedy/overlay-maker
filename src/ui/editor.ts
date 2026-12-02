@@ -25,11 +25,13 @@ import { History } from '../history';
 import {
   parseCoords,
   parseGpx,
+  prepare,
   RouteError,
   simplify,
   type Route,
 } from '../route';
 import { copyLink, emailLink, openShareSheet } from '../share';
+import { makeMap, MapError } from './maps';
 import {
   ASPECTS,
   KEYS,
@@ -48,7 +50,7 @@ import {
   type Project,
   type Scale,
 } from '../model';
-import { drawFrame, drawLayer, layoutText } from '../render';
+import { drawFrame, drawLayer, layoutText, routeRoom } from '../render';
 import {
   CATEGORIES,
   TEMPLATES,
@@ -279,7 +281,12 @@ export class Editor {
   async loadImages(): Promise<void> {
     await this.videos.restore(this.project);
     for (const l of this.project.layers) {
-      if (l.kind !== 'image' || !l.asset || this.images.has(l.asset)) continue;
+      if (
+        (l.kind !== 'image' && l.kind !== 'route') ||
+        !l.asset ||
+        this.images.has(l.asset)
+      )
+        continue;
       const blob = await loadAsset(l.asset);
       if (blob) this.images.set(l.asset, await loadImage(blob));
     }
@@ -447,12 +454,50 @@ export class Editor {
       l.name = route.name.slice(0, 40) || 'Route';
     l.route = route;
     if (!route.times) l.pacing = 'distance';
+    if (l.map !== 'none') void this.refreshMap(l.id);
     if (!target) {
       if (isUntouched(this.project)) this.project.layers = [];
       return this.insert(l);
     }
     this.selected = l.id;
     this.changed({ structure: true });
+  }
+
+  /** What's happening with each route layer's map, while it loads or if it couldn't. */
+  mapStatus = new Map<string, string>();
+
+  /** Fetches the map under a route layer, for the area its box shows now. */
+  async refreshMap(id: string): Promise<void> {
+    const l = this.layer(id);
+    if (!l?.route || l.map === 'none') return;
+    const style = l.map;
+    this.mapStatus.set(id, 'Loading map…');
+    this.panel.rebuild();
+    try {
+      const { blob, bounds } = await makeMap(prepare(l.route, l.pacing), {
+        w: l.w,
+        h: l.h,
+        ...routeRoom(l),
+      });
+      const asset = uid();
+      await saveAsset(asset, blob);
+      this.images.set(asset, await loadImage(blob));
+      // Undo may have swapped the layer for a copy meanwhile.
+      const now = this.layer(id);
+      if (now && now.map === style) {
+        now.asset = asset;
+        now.mapBounds = bounds;
+        now.mapOf = style;
+      }
+      this.mapStatus.delete(id);
+      this.changed({ structure: true });
+    } catch (e) {
+      this.mapStatus.set(
+        id,
+        e instanceof MapError ? e.message : 'Couldn’t load the map.',
+      );
+      this.panel.rebuild();
+    }
   }
 
   /** Coordinates typed or pasted in, latitude first, as a route. */

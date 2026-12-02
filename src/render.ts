@@ -3,6 +3,7 @@
 import { stateAt, type State } from './anim';
 import { cover } from './grid';
 import { frameOf, type Layer, type Project } from './model';
+import { CREDIT, fit, place } from './basemap';
 import {
   along,
   formatDistance,
@@ -207,50 +208,70 @@ function prepped(route: Route, pacing: Pacing): Prepared {
   return p;
 }
 
+/** Room a route leaves round it in its box, and at its foot for the distance counter. */
+export const routeRoom = (l: Layer) => ({
+  pad: Math.min(l.w, l.h) * 0.08 + l.strokeWidth,
+  below: l.units ? l.size * 1.4 : 0,
+});
+
 /**
- * A route in its box: drawn as far as `s.drawn`, with a dot at its head, the rest faintly
- * ahead, waypoints named as they're reached, and the distance so far.
+ * A route in its box: its map, drawn as far as `s.drawn`, with a dot at its head, the rest
+ * faintly ahead, waypoints named as they're reached, and the distance so far.
  */
-function drawRoute(ctx: Ctx, l: Layer, s: State, shadow: () => void) {
+function drawRoute(
+  ctx: Ctx,
+  l: Layer,
+  s: State,
+  images: Images,
+  shadow: () => void,
+) {
   const { w, h } = l;
-  if (l.fill) {
+  const box = () => {
     ctx.beginPath();
     ctx.roundRect(-w / 2, -h / 2, w, h, Math.min(l.radius, w / 2, h / 2));
+  };
+  if (l.fill) {
+    box();
     ctx.fillStyle = l.fill;
     ctx.fill();
   }
   if (!l.route?.points.length) return;
   const p = prepped(l.route, l.pacing);
   const n = p.xy.length;
-
-  // Fit the route in the box, north up, keeping its shape, with room for the counter.
   const sw = l.strokeWidth;
-  const pad = Math.min(w, h) * 0.08 + sw;
-  const below = l.units ? l.size * 1.4 : 0;
-  let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
-  for (const [x, y] of p.xy) {
-    x0 = Math.min(x0, x);
-    x1 = Math.max(x1, x);
-    y0 = Math.min(y0, y);
-    y1 = Math.max(y1, y);
-  }
-  const room = {
-    w: Math.max(1, w - 2 * pad),
-    h: Math.max(1, h - 2 * pad - below),
-  };
-  const k = Math.min(
-    x1 > x0 ? room.w / (x1 - x0) : Infinity,
-    y1 > y0 ? room.h / (y1 - y0) : Infinity,
-  );
-  const scale = Number.isFinite(k) ? k : 1;
-  const cx = (x0 + x1) / 2;
-  const cy = (y0 + y1) / 2;
-  const midY = -below / 2;
-  const at = ([x, y]: [number, number]): [number, number] => [
-    (x - cx) * scale,
-    midY - (y - cy) * scale,
-  ];
+  const { pad, below } = routeRoom(l);
+  const view = fit(p.xy, w, h, pad, below);
+  const at = (q: [number, number]) => place(view, q);
   const pts = p.xy.map(at);
+
+  const map =
+    l.map !== 'none' && l.mapOf === l.map ? images.get(l.asset) : null;
+  if (map && l.mapBounds) {
+    const [x0, y0, x1, y1] = l.mapBounds;
+    const [left, top] = at([x0, y1]);
+    const [right, bottom] = at([x1, y0]);
+    ctx.save();
+    box();
+    ctx.clip();
+    ctx.drawImage(map, left, top, right - left, bottom - top);
+    // The map's credit, small in the corner.
+    const size = Math.max(12, Math.round(Math.min(w, h) * 0.028));
+    ctx.font = `500 ${size}px ${FALLBACK}`;
+    const tw = ctx.measureText(CREDIT).width;
+    const m = size * 0.4;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.fillRect(
+      w / 2 - tw - 3 * m,
+      h / 2 - size - 2 * m,
+      tw + 3 * m,
+      size + 2 * m,
+    );
+    ctx.fillStyle = '#333333';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(CREDIT, w / 2 - 1.5 * m, h / 2 - size / 2 - m);
+    ctx.restore();
+  }
 
   const total = p.pace[n - 1];
   const target = s.drawn * total;
@@ -276,8 +297,9 @@ function drawRoute(ctx: Ctx, l: Layer, s: State, shadow: () => void) {
   };
   if (l.ghost && n > 1 && sw > 0) {
     ctx.save();
-    ctx.globalAlpha *= 0.4;
-    ctx.strokeStyle = l.ink;
+    // Faint white on the key colour or a background; faint route colour on a light map.
+    ctx.globalAlpha *= map ? 0.45 : 0.4;
+    ctx.strokeStyle = map ? l.stroke : l.ink;
     path(n - 1);
     ctx.stroke();
     ctx.restore();
@@ -367,7 +389,7 @@ export function drawLayer(
     ctx.shadowOffsetY = l.shadowY * k * s.scale;
   };
   if (l.kind === 'text') drawText(ctx, l, s, shadow);
-  else if (l.kind === 'route') drawRoute(ctx, l, s, shadow);
+  else if (l.kind === 'route') drawRoute(ctx, l, s, images, shadow);
   else drawShape(ctx, l, images, shadow);
   ctx.restore();
 }

@@ -22,12 +22,16 @@ export const ABOUT_HTML = `
   <p><a class="btn" href="mailto:${FEEDBACK_EMAIL}?subject=Overlay%20Maker%20feedback">Email feedback</a></p>
 
   <h3>Privacy</h3>
-  <p>Your projects, pictures and clips stay in this browser on this computer. Nothing is
-  uploaded or collected. The app's files are delivered by GitHub Pages, like any website.</p>
+  <p>Your projects, pictures, clips and routes stay in this browser on this computer. Nothing
+  is uploaded or collected. If you put a street map under a route, the app asks
+  OpenStreetMap for the map pictures of that area. The app's files are delivered by GitHub
+  Pages, like any website.</p>
 
   <h3>Copyright</h3>
   <p>&copy; ${YEAR} ${OWNER}. All rights reserved. You're welcome to use the app, and what
   you make with it is yours. Its code and design may not be copied, changed or shared
   without permission.</p>
+  <p>Street maps are &copy; OpenStreetMap contributors, and each one says so in its
+  corner. Keep that credit showing in your video.</p>
   <p>The app is all its own code. The fonts it offers are the ones already on your
   computer. It's provided as is, without any warranty.</p>`;

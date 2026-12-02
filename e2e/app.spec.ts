@@ -628,3 +628,33 @@ test('route: paste coordinates, then load a GPX track', async ({ page }) => {
   await expect(page.getByLabel('Waypoint names')).toBeChecked();
   await expect(page.locator('.panel')).toContainText('1.9 mi');
 });
+
+test('route: a street map under the route, credited', async ({ page }) => {
+  // Stand-in tiles, so the test doesn't use OpenStreetMap's servers.
+  let tiles = 0;
+  await page.route('https://tile.openstreetmap.org/**', (r) => {
+    tiles++;
+    return r.fulfill({ path: 'e2e/fixtures/tile.png' });
+  });
+  await page.locator('.tools').getByRole('button', { name: 'Route' }).click();
+  await page.getByRole('button', { name: 'Paste coordinates…' }).click();
+  await page.getByLabel('Coordinates').fill('[[47.90,-91.90],[47.95,-91.85]]');
+  await page.getByRole('button', { name: 'Use' }).click();
+  await page.getByRole('combobox', { name: /^Map/ }).selectOption('streets');
+  await page.waitForFunction(() => {
+    const l = window.editor.project.layers[0] as unknown as {
+      mapOf: string;
+      asset: string;
+    };
+    return l.mapOf === 'streets' && !!l.asset;
+  });
+  expect(tiles).toBeGreaterThan(0);
+  expect(tiles).toBeLessThanOrEqual(48);
+  await expect(page.getByRole('button', { name: 'Refresh map' })).toBeEnabled();
+
+  // When the tiles can't be had, it says so.
+  await page.unroute('https://tile.openstreetmap.org/**');
+  await page.route('https://tile.openstreetmap.org/**', (r) => r.abort());
+  await page.getByRole('button', { name: 'Refresh map' }).click();
+  await expect(page.locator('.panel')).toContainText('Couldn’t load the map');
+});

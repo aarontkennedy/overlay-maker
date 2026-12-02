@@ -1,6 +1,7 @@
 // A project: a frame of a chosen shape on a key colour, and the layers drawn on it. Layers
 // are in frame units (the frame's short side is 1080), positioned by their centre, and drawn
 // in order: the first is at the back.
+import type { Bounds, MapStyle } from './basemap';
 import type { Pacing, Route, Units } from './route';
 
 export const ASPECTS = {
@@ -116,6 +117,11 @@ export interface Layer {
   labels: boolean;
   hold: number;
   ink: string;
+  /** Route: the map under it; the area its picture (in `asset`) covers, and which map that
+   * picture is. */
+  map: MapStyle;
+  mapBounds: Bounds | null;
+  mapOf: MapStyle;
   /** Seconds from the start of the video. */
   start: number;
   end: number;
@@ -195,6 +201,9 @@ export function newLayer(kind: Kind, project: Project): Layer {
     labels: true,
     hold: 1,
     ink: '#ffffff',
+    map: 'none',
+    mapBounds: null,
+    mapOf: 'none',
     start: 0,
     end: project.duration,
     enter: { effect: 'fade', duration: 0.5, ease: 'ease-out' },

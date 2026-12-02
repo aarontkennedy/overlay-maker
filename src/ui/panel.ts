@@ -1,5 +1,6 @@
 // The selected layer's settings. Fields update the layer as you type, and follow it as it's
 // dragged on the frame.
+import { MAPS, type MapStyle } from '../basemap';
 import { nearKey } from '../color';
 import {
   cumulative,
@@ -432,6 +433,41 @@ export function buildPanel(ed: Editor, el: HTMLElement) {
               (v) => (l.pacing = v),
             ),
           ),
+          choice(
+            'Map',
+            Object.entries(MAPS) as [MapStyle, string][],
+            () => l.map,
+            (v) => {
+              l.map = v;
+              // Fetch it unless the picture kept is already this map.
+              if (v !== 'none' && (l.mapOf !== v || !l.asset))
+                queueMicrotask(() => void ed.refreshMap(l.id));
+            },
+          ),
+          l.map !== 'none'
+            ? h(
+                'div',
+                { class: 'clip-file' },
+                h(
+                  'span',
+                  {
+                    class: ed.mapStatus.get(l.id)?.endsWith('…')
+                      ? 'meta'
+                      : 'warn',
+                  },
+                  ed.mapStatus.get(l.id) ?? '',
+                ),
+                h(
+                  'button',
+                  {
+                    class: 'btn',
+                    disabled: !r || ed.mapStatus.get(l.id) === 'Loading map…',
+                    onclick: () => void ed.refreshMap(l.id),
+                  },
+                  'Refresh map',
+                ),
+              )
+            : null,
           num(
             'Hold at end',
             () => l.hold,

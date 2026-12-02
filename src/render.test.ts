@@ -427,3 +427,60 @@ describe('routes', () => {
     expect(calls.filter((c) => c.name === 'fillText')).toHaveLength(0);
   });
 });
+
+describe('route maps', () => {
+  const r = {
+    name: 'Loop',
+    points: [
+      [45, -93],
+      [45.01, -92.98],
+    ] as [number, number][],
+    times: null,
+    waypoints: [],
+  };
+  const map = {} as CanvasImageSource;
+  const route = (over: Partial<Layer> = {}) =>
+    layer('route', {
+      w: 1000,
+      h: 600,
+      route: r,
+      units: '',
+      map: 'streets',
+      mapOf: 'streets',
+      asset: 'm',
+      mapBounds: [-93.1, 49.9, -92.9, 50.1],
+      ...over,
+    });
+
+  it('draw the map under the route, clipped to the box, with its credit', () => {
+    const { ctx, calls, names } = fakeCtx();
+    const l = route();
+    drawLayer(ctx, l, stateAt(l, null, FRAME), 1, new Map([['m', map]]));
+    const draw = calls.find((c) => c.name === 'drawImage')!;
+    expect(draw.args[0]).toBe(map);
+    expect(names().indexOf('clip')).toBeLessThan(names().indexOf('drawImage'));
+    expect(names().indexOf('drawImage')).toBeLessThan(
+      names().indexOf('lineTo'),
+    );
+    expect(calls.find((c) => c.name === 'fillText')?.args[0]).toBe(
+      '© OpenStreetMap contributors',
+    );
+    // Over a map, the route ahead is the route's colour, faded.
+    const ahead = calls.find((c) => c.name === 'stroke')!;
+    expect(ahead.stroke).toBe('#ff8a00');
+    expect(ahead.alpha).toBeCloseTo(0.45);
+  });
+
+  it('show no map when it’s off, not loaded, or made for another map', () => {
+    for (const over of [
+      { map: 'none' as const },
+      { mapOf: 'none' as const },
+      { asset: 'other' },
+    ]) {
+      const { ctx, names } = fakeCtx();
+      const l = route(over);
+      drawLayer(ctx, l, stateAt(l, null, FRAME), 1, new Map([['m', map]]));
+      expect(names()).not.toContain('drawImage');
+    }
+  });
+});

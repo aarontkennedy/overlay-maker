@@ -45,6 +45,10 @@ with stops left out, rather than by distance. The route fits its box, north up: 
 for an inset, and give it a background colour or leave it on the key colour. Tracks stay on
 the computer.
 
+**Map: Street map** puts OpenStreetMap's map under the route, credited in the corner. It's
+fetched once for the area around the route and kept with the project, so exports work
+offline; after resizing the box or changing the route, **Refresh map** fetches it again.
+
 ### In iMovie
 
 Put the exported overlay above your clip in the timeline. In the video overlay settings,
