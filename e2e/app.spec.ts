@@ -168,6 +168,23 @@ test('projects: start a new one and switch back', async ({ page }) => {
   await expect(page.getByLabel('Project name')).toHaveValue('First');
 });
 
+test('projects: deleting the only one leaves a blank one', async ({ page }) => {
+  await page.getByLabel('Project name').fill('Only');
+  await page.locator('.tools').getByRole('button', { name: 'Box' }).click();
+  await page.getByRole('button', { name: 'Projects' }).click();
+  let asked = '';
+  page.once('dialog', (d) => {
+    asked = d.message();
+    void d.accept();
+  });
+  await page.getByRole('button', { name: 'Delete Only' }).click();
+  await expect(page.locator('.projects li')).toHaveCount(1);
+  expect(asked).toContain('A blank project will take its place.');
+  await expect(page.locator('.projects li')).not.toContainText('Only');
+  await expect(page.getByLabel('Project name')).toHaveValue('Untitled');
+  expect((await layers(page)).map((l) => l.kind)).toEqual(['text']);
+});
+
 test('images can be added', async ({ page }) => {
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),

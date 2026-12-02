@@ -1404,7 +1404,6 @@ export class Editor {
                 class: 'icon-btn',
                 title: 'Delete',
                 'aria-label': `Delete ${p.name}`,
-                disabled: all.length === 1,
                 onclick: () => void del(p),
               },
               iconFor('trash'),
@@ -1429,14 +1428,20 @@ export class Editor {
       await render();
     };
     const del = async (p: Project) => {
-      if (!confirm(`Delete “${p.name || 'Untitled'}”?`)) return;
+      const last = (await listProjects()).length === 1;
+      const name = p.name || 'Untitled';
+      const ask = last
+        ? `Delete “${name}”? A blank project will take its place.`
+        : `Delete “${name}”?`;
+      if (!confirm(ask)) return;
       await deleteProject(p.id);
-      void forgetUnused(Videos.used(await listProjects()));
-      if (p.id === this.project.id) {
+      if (last) await this.newProject();
+      else if (p.id === this.project.id) {
         const next = (await listProjects())[0];
         this.load(next, true);
         await saveProject(next);
       }
+      void forgetUnused(Videos.used(await listProjects()));
       await render();
     };
     const fresh = async () => {
