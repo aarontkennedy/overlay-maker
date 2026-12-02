@@ -249,6 +249,7 @@ input[type='checkbox'] {
 .work {
   display: grid;
   grid-template-columns: 76px 1fr 300px;
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
 
@@ -257,6 +258,7 @@ input[type='checkbox'] {
   flex-direction: column;
   gap: 4px;
   padding: 10px 8px;
+  overflow-y: auto;
   background: var(--panel);
   border-right: 1px solid var(--line);
 }
@@ -277,6 +279,22 @@ input[type='checkbox'] {
   width: 24px;
   height: 24px;
   color: var(--text);
+}
+
+/* Short windows: icons only (names stay as tooltips and for screen readers). */
+@media (max-height: 860px) {
+  .tool {
+    padding: 7px 0;
+  }
+
+  .tool span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 .tool:hover {

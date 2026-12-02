@@ -514,3 +514,22 @@ test('grid: clips are still there after reloading', async ({ page }) => {
   await expect(page.locator('.panel')).toContainText('frames.mp4 · 640×360');
   await expect(page.locator('.panel')).not.toContainText('Missing');
 });
+
+test('a short window keeps everything above the timeline', async ({ page }) => {
+  await page.setViewportSize({ width: 1290, height: 740 });
+  await page.getByRole('button', { name: 'Grid' }).click();
+  await page.getByLabel('Labels').selectOption('under');
+  await page.locator('[data-layout=quad]').click();
+  const top = await page
+    .locator('.timeline')
+    .evaluate((e) => e.getBoundingClientRect().top);
+  for (const s of ['.tools', '.stage', '.panel']) {
+    const bottom = await page
+      .locator(s)
+      .evaluate((e) => e.getBoundingClientRect().bottom);
+    expect(bottom).toBeLessThanOrEqual(top + 0.5);
+  }
+  await expect(
+    page.locator('.tools').getByRole('button', { name: 'Video', exact: true }),
+  ).toBeInViewport();
+});

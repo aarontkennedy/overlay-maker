@@ -743,13 +743,17 @@ export class Editor {
       { class: 'tools', 'aria-label': 'Add' },
       h(
         'button',
-        { class: 'tool', onclick: () => this.openTemplates() },
+        {
+          class: 'tool',
+          title: 'Templates',
+          onclick: () => this.openTemplates(),
+        },
         iconFor('templates'),
         h('span', {}, 'Templates'),
       ),
       h(
         'button',
-        { class: 'tool', onclick: () => this.openGrid() },
+        { class: 'tool', title: 'Grid', onclick: () => this.openGrid() },
         iconFor('grid'),
         h('span', {}, 'Grid'),
       ),
@@ -759,6 +763,7 @@ export class Editor {
           'button',
           {
             class: 'tool',
+            title: t.label,
             'data-kind': t.kind,
             onclick: () => this.add(t.kind),
           },
