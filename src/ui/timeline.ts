@@ -1,7 +1,7 @@
 // The timeline: play controls, the video's length, and a bar for each layer showing when it's
 // on screen. Drag a bar to move it in time, or its ends to trim it.
 import { spans } from '../anim';
-import { setDuration } from '../model';
+import { clipRoom, setDuration } from '../model';
 import { h, iconFor } from './dom';
 import type { Editor } from './editor';
 
@@ -152,8 +152,17 @@ export function buildTimeline(ed: Editor, el: HTMLElement) {
         l.start = s;
         l.end = snap(s + len);
       } else if (drag.mode === 'start')
-        l.start = snap(Math.min(drag.end - 0.1, Math.max(0, drag.start + dt)));
-      else l.end = snap(Math.max(drag.start + 0.1, Math.min(d, drag.end + dt)));
+        // A clip's start can't come earlier than its footage allows.
+        l.start = Math.max(
+          drag.end - clipRoom(l),
+          snap(Math.min(drag.end - 0.1, Math.max(0, drag.start + dt))),
+        );
+      // Nor can its end go past the end of its file.
+      else
+        l.end = Math.min(
+          drag.start + clipRoom(l),
+          snap(Math.max(drag.start + 0.1, Math.min(d, drag.end + dt))),
+        );
       ed.changed();
     });
     const end = () => {

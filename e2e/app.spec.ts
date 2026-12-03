@@ -143,6 +143,49 @@ test('timing: drag a layer’s end on the timeline', async ({ page }) => {
   );
 });
 
+test('timing: a clip can’t be stretched past the end of its file', async ({
+  page,
+}) => {
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page
+      .locator('.tools')
+      .getByRole('button', { name: 'Video', exact: true })
+      .click(),
+  ]);
+  await chooser.setFiles('e2e/fixtures/frames.mp4'); // 3 s, in a 5 s video
+  const video = () =>
+    page.evaluate(() =>
+      window.editor.project.layers.find((l) => l.kind === 'video')!,
+    );
+  await expect.poll(async () => (await video()).end).toBeCloseTo(3);
+  const clip = page.locator('.clip.k-video');
+
+  // Drag its end to the far right: it stops where the file does.
+  const box = (await clip.boundingBox())!;
+  const ruler = (await page.locator('.tl-ruler').boundingBox())!;
+  await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(ruler.x + ruler.width - 2, box.y + box.height / 2, {
+    steps: 5,
+  });
+  await page.mouse.up();
+  expect((await video()).end).toBeCloseTo(3);
+
+  // Nor can it be typed longer.
+  await page.getByLabel('Ends').fill('4.5');
+  await page.getByLabel('Ends').press('Enter');
+  expect((await video()).end).toBeCloseTo(3);
+
+  // Shortened, it can grow back to the file's end, but no further.
+  await page.getByLabel('Ends').fill('2');
+  await page.getByLabel('Ends').press('Enter');
+  expect((await video()).end).toBe(2);
+  await page.getByLabel('Ends').fill('5');
+  await page.getByLabel('Ends').press('Enter');
+  expect((await video()).end).toBeCloseTo(3);
+});
+
 test('Pause stops playing, even with a slow click on its icon', async ({
   page,
 }) => {

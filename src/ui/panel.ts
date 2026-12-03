@@ -11,6 +11,7 @@ import {
   type Units,
 } from '../route';
 import {
+  clipRoom,
   EASES,
   EFFECTS,
   type Align,
@@ -719,13 +720,22 @@ export function buildPanel(ed: Editor, el: HTMLElement) {
           num(
             'Starts',
             () => l.start,
-            (n) => (l.start = Math.min(n, l.end - 0.1)),
+            // A clip can't start earlier, or end later, than its footage allows.
+            (n) =>
+              (l.start = Math.max(
+                l.end - clipRoom(l),
+                Math.min(n, l.end - 0.1),
+              )),
             { step: 0.1, min: 0, max: ed.project.duration, unit: 's' },
           ),
           num(
             'Ends',
             () => l.end,
-            (n) => (l.end = Math.max(n, l.start + 0.1)),
+            (n) =>
+              (l.end = Math.min(
+                l.start + clipRoom(l),
+                Math.max(n, l.start + 0.1),
+              )),
             { step: 0.1, min: 0.1, max: ed.project.duration, unit: 's' },
           ),
         ),

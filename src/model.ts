@@ -323,11 +323,26 @@ export function setAspect(project: Project, aspect: AspectId): void {
   project.aspect = aspect;
 }
 
-/** Changes the video's length. Layers that ran to the end still do; nothing runs past it. */
+/** How long a video layer can play: its clip from where it starts in it (no limit, for others). */
+export function clipRoom(l: Layer): number {
+  return l.media ? l.media.duration - l.clipIn : Infinity;
+}
+
+/** When a video layer's clip runs out, on the timeline (never, for other layers). */
+export function clipEnds(l: Layer): number {
+  return l.start + clipRoom(l);
+}
+
+/**
+ * Changes the video's length. Layers that ran to the end still do, except that a clip grows
+ * no further than its file; nothing runs past the end.
+ */
 export function setDuration(project: Project, seconds: number): void {
   const d = Math.min(600, Math.max(0.5, Math.round(seconds * 10) / 10));
   for (const l of project.layers) {
-    if (Math.abs(l.end - project.duration) < 1e-6 || l.end > d) l.end = d;
+    const toEnd = Math.abs(l.end - project.duration) < 1e-6;
+    if (toEnd && d > l.end) l.end = Math.max(l.end, Math.min(d, clipEnds(l)));
+    if (l.end > d) l.end = d;
     if (l.start > l.end - 0.1) l.start = Math.max(0, l.end - 0.1);
   }
   project.duration = d;

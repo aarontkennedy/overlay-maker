@@ -70,6 +70,39 @@ describe('projects', () => {
     setDuration(p, 9999);
     expect(p.duration).toBe(600);
   });
+
+  it('change length: a clip that ran to the end grows only until its file runs out', () => {
+    const p = newProject(); // 5 s, with a title running to the end
+    const title = p.layers[0];
+    const clip = (start: number, clipIn: number, seconds: number) => {
+      const l = newLayer('video', p);
+      l.start = start;
+      l.end = 5;
+      l.clipIn = clipIn;
+      l.media = {
+        name: 'a.mp4',
+        size: 1,
+        duration: seconds,
+        width: 640,
+        height: 360,
+      };
+      p.layers.push(l);
+      return l;
+    };
+    const long = clip(0, 0, 20); // a 20 s file
+    const short = clip(0, 0, 6); // a 6 s file
+    const late = clip(2, 1, 5); // starts at 2 s, 1 s into a 5 s file: runs out at 6 s
+    const done = clip(0, 0, 5); // its file already ends with the video
+    setDuration(p, 8);
+    expect([title.end, long.end, short.end, late.end, done.end]).toEqual([
+      8, 8, 6, 6, 5,
+    ]);
+    // Shortening still trims every layer to the end.
+    setDuration(p, 4);
+    expect([title.end, long.end, short.end, late.end, done.end]).toEqual([
+      4, 4, 4, 4, 4,
+    ]);
+  });
 });
 
 describe('layers', () => {
