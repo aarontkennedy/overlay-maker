@@ -14,6 +14,7 @@ export function buildTimeline(ed: Editor, el: HTMLElement) {
     'aria-label': 'Play',
     onclick: () => ed.togglePlay(),
   });
+  let shownPlaying: boolean | null = null;
   const startBtn = h(
     'button',
     {
@@ -260,8 +261,13 @@ export function buildTimeline(ed: Editor, el: HTMLElement) {
       n.classList.toggle('selected', n.dataset.id === ed.selected);
     head.style.left = `${ed.time * pps()}px`;
     clock.textContent = `${ed.time.toFixed(2)} / ${p.duration.toFixed(1)} s`;
-    playBtn.replaceChildren(iconFor(ed.playing ? 'pause' : 'play'));
-    playBtn.setAttribute('aria-label', ed.playing ? 'Pause' : 'Play');
+    // Only when it changes: replacing the icon under the pointer while playing (every frame)
+    // makes the browser drop the click, so Pause wouldn't stop it.
+    if (shownPlaying !== ed.playing) {
+      shownPlaying = ed.playing;
+      playBtn.replaceChildren(iconFor(ed.playing ? 'pause' : 'play'));
+      playBtn.setAttribute('aria-label', ed.playing ? 'Pause' : 'Play');
+    }
     if (document.activeElement !== length) length.value = String(p.duration);
     fps.value = String(p.fps);
   }

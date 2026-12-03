@@ -16,6 +16,7 @@ declare global {
         aspect: string;
       };
       time: number;
+      playing: boolean;
       setTime(t: number): void;
     };
   }
@@ -135,6 +136,27 @@ test('timing: drag a layer’s end on the timeline', async ({ page }) => {
   expect(l.end).toBeGreaterThan(2.5);
   expect(l.end).toBeLessThan(3.5);
   await expect(page.getByLabel('Ends')).toHaveValue(String(l.end));
+});
+
+test('Pause stops playing, even with a slow click on its icon', async ({
+  page,
+}) => {
+  await page.getByRole('button', { name: 'Play' }).click();
+  const pause = page.getByRole('button', { name: 'Pause' });
+  await expect(pause).toBeVisible();
+  // Press on the icon, let several frames play, then let go: one slow click.
+  const b = (await pause.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  // Checked at once: waiting would also pass when the video simply plays to its end.
+  expect(await page.evaluate(() => window.editor.playing)).toBe(false);
+  const t = await page.evaluate(() => window.editor.time);
+  expect(t).toBeLessThan(2);
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(() => window.editor.time)).toBe(t);
+  await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
 });
 
 test('the frame changes shape', async ({ page }) => {

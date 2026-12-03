@@ -149,6 +149,11 @@ input[type='checkbox'] {
   padding: 0;
 }
 
+/* Clicks land on the button, never on an icon that may be swapped mid-click. */
+.icon-btn svg {
+  pointer-events: none;
+}
+
 .icon-btn:hover:not(:disabled) {
   background: var(--raised);
 }
