@@ -53,7 +53,9 @@ export function buildTimeline(ed: Editor, el: HTMLElement) {
   const ruler = h('div', { class: 'tl-ruler' });
   const rows = h('div', { class: 'tl-rows' });
   const head = h('div', { class: 'playhead' });
-  const tracks = h('div', { class: 'tl-tracks' }, ruler, rows, head);
+  // Lines down through the rows at the ruler's marks, so a bar's time can be read anywhere.
+  const lines = h('div', { class: 'tl-grid' });
+  const tracks = h('div', { class: 'tl-tracks' }, ruler, lines, rows, head);
   const names = h('div', { class: 'tl-names' });
   el.replaceChildren(
     h(
@@ -230,8 +232,15 @@ export function buildTimeline(ed: Editor, el: HTMLElement) {
     const d = ed.project.duration;
     const step = pps() < 18 ? 10 : pps() < 40 ? 5 : pps() < 90 ? 1 : 0.5;
     const ticks: Node[] = [];
+    const grid: Node[] = [];
     for (let t = 0; t <= d + 1e-6; t += step) {
       const major = Math.abs(t - Math.round(t)) < 1e-6;
+      grid.push(
+        h('div', {
+          class: `gl${major ? ' major' : ''}`,
+          style: `left:${t * pps()}px`,
+        }),
+      );
       ticks.push(
         h(
           'div',
@@ -244,6 +253,7 @@ export function buildTimeline(ed: Editor, el: HTMLElement) {
       );
     }
     ruler.replaceChildren(...ticks);
+    lines.replaceChildren(...grid);
   }
 
   function update() {

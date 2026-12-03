@@ -528,7 +528,12 @@ input[type='checkbox'] {
   border-right: 1px solid var(--line);
 }
 
+/* The heads stay put while the rows scroll under them. */
 .tl-names-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel);
   height: 26px;
   padding: 4px 12px;
   font-size: 12px;
@@ -572,9 +577,35 @@ input[type='checkbox'] {
 }
 
 .tl-ruler {
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel);
   height: 26px;
   border-bottom: 1px solid var(--line);
+}
+
+/* Behind the rows (which come after it), from under the ruler to the bottom. */
+.tl-grid {
+  position: absolute;
+  top: 26px;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+
+.gl {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line);
+  opacity: 0.45;
+}
+
+.gl.major {
+  opacity: 1;
 }
 
 .tick {
@@ -675,6 +706,7 @@ input[type='checkbox'] {
   margin-left: -1px;
   background: #ff4d4d;
   pointer-events: none;
+  z-index: 3; /* over the ruler as it stays put */
 }
 
 .playhead::before {
