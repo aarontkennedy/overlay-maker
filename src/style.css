@@ -661,6 +661,12 @@ input[type='checkbox'] {
   pointer-events: none;
 }
 
+.clip-len {
+  margin-left: 6px;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
 .playhead {
   position: absolute;
   top: 0;

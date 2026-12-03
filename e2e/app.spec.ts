@@ -125,6 +125,7 @@ test('add shapes, then turn, restack and delete them', async ({ page }) => {
 
 test('timing: drag a layer’s end on the timeline', async ({ page }) => {
   const clip = page.locator('.clip').first();
+  await expect(clip.locator('.clip-len')).toHaveText('5.0 s');
   const box = (await clip.boundingBox())!;
   await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2);
   await page.mouse.down();
@@ -136,6 +137,10 @@ test('timing: drag a layer’s end on the timeline', async ({ page }) => {
   expect(l.end).toBeGreaterThan(2.5);
   expect(l.end).toBeLessThan(3.5);
   await expect(page.getByLabel('Ends')).toHaveValue(String(l.end));
+  // The bar's length, after its name, follows the trim.
+  await expect(clip.locator('.clip-len')).toHaveText(
+    `${(l.end - l.start).toFixed(1)} s`,
+  );
 });
 
 test('Pause stops playing, even with a slow click on its icon', async ({

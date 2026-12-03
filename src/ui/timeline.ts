@@ -204,7 +204,12 @@ export function buildTimeline(ed: Editor, el: HTMLElement) {
           },
           h('div', { class: 'ramp in' }),
           h('div', { class: 'ramp out' }),
-          h('span', { class: 'clip-label' }, l.name),
+          h(
+            'span',
+            { class: 'clip-label' },
+            l.name,
+            h('span', { class: 'clip-len' }),
+          ),
         );
         clipDrag(clip, l.id);
         return h('div', { class: 'tl-row' }, clip);
@@ -256,6 +261,10 @@ export function buildTimeline(ed: Editor, el: HTMLElement) {
       (clip.children[1] as HTMLElement).style.width = `${b * pps()}px`;
       clip.classList.toggle('selected', l.id === ed.selected);
       clip.classList.toggle('hidden', l.hidden);
+      // Its length, after its name: changes as the bar is trimmed.
+      const len = clip.querySelector<HTMLElement>('.clip-len')!;
+      const secs = `${(l.end - l.start).toFixed(1)} s`;
+      if (len.textContent !== secs) len.textContent = secs;
     }
     for (const n of names.querySelectorAll<HTMLElement>('.tl-name'))
       n.classList.toggle('selected', n.dataset.id === ed.selected);
