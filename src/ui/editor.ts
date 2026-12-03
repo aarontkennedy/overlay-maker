@@ -1532,6 +1532,9 @@ export class Editor {
 
   private async openProjects(): Promise<void> {
     this.commit();
+    // Saved now, so the save waiting on the last change isn't needed: left waiting, it could
+    // write a project back after it's deleted here.
+    clearTimeout(this.saveTimer);
     await saveProject(this.project);
     const list = h('ul', { class: 'projects' });
     const render = async () => {
@@ -1597,6 +1600,7 @@ export class Editor {
         ? `Delete “${name}”? A blank project will take its place.`
         : `Delete “${name}”?`;
       if (!confirm(ask)) return;
+      clearTimeout(this.saveTimer);
       await deleteProject(p.id);
       if (last) await this.newProject();
       else if (p.id === this.project.id) {

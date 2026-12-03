@@ -242,15 +242,29 @@ test('projects: deleting the only one leaves a blank one', async ({ page }) => {
   await page.getByLabel('Project name').fill('Only');
   await page.locator('.tools').getByRole('button', { name: 'Box' }).click();
   await page.getByRole('button', { name: 'Projects' }).click();
-  const asking = page.waitForEvent('dialog');
+  // Answered from a handler, not after the click: the question can open before the click has
+  // finished, and the click can't finish while it's open. It's answered after the save that
+  // the Box was waiting for would have run, which once wrote the project back once deleted.
+  let asked = '';
+  page.once('dialog', (d) => {
+    asked = d.message();
+    setTimeout(() => void d.accept(), 600);
+  });
   await page.getByRole('button', { name: 'Delete Only' }).click();
-  const ask = await asking;
-  expect(ask.message()).toContain('A blank project will take its place.');
-  await ask.accept();
+  await expect
+    .poll(() => asked)
+    .toContain('A blank project will take its place.');
   await expect(page.locator('.projects li')).toHaveCount(1);
   await expect(page.locator('.projects li')).not.toContainText('Only');
   await expect(page.getByLabel('Project name')).toHaveValue('Untitled');
   expect((await layers(page)).map((l) => l.kind)).toEqual(['text']);
+
+  // And it stays deleted.
+  await page.waitForTimeout(500);
+  await page.reload();
+  await page.getByRole('button', { name: 'Projects' }).click();
+  await expect(page.locator('.projects li')).toHaveCount(1);
+  await expect(page.locator('.projects li')).not.toContainText('Only');
 });
 
 test('images can be added', async ({ page }) => {
