@@ -14,6 +14,7 @@ export const LAYOUTS = {
   stack: 'Stacked',
   three: 'One big, two small',
   quad: 'Four quadrants',
+  nine: 'Three by three',
   pip: 'Picture in picture',
 } as const;
 export type LayoutId = keyof typeof LAYOUTS;
@@ -27,6 +28,17 @@ const rect = (left: number, top: number, w: number, h: number): Cell => ({
   w,
   h,
 });
+
+/** `n` by `n` equal cells, across each row then down, `g` apart and from the edges. */
+function tiles(n: number, frame: { w: number; h: number }, g: number): Cell[] {
+  const w = (frame.w - (n + 1) * g) / n;
+  const h = (frame.h - (n + 1) * g) / n;
+  const cells: Cell[] = [];
+  for (let row = 0; row < n; row++)
+    for (let col = 0; col < n; col++)
+      cells.push(rect(g + col * (w + g), g + row * (h + g), w, h));
+  return cells;
+}
 
 /** The cells of a layout in a frame, `gap` apart and from the edges. */
 export function layout(
@@ -69,12 +81,9 @@ export function layout(
       ];
     }
     case 'quad':
-      return [
-        rect(g, g, halfW, halfH),
-        rect(2 * g + halfW, g, halfW, halfH),
-        rect(g, 2 * g + halfH, halfW, halfH),
-        rect(2 * g + halfW, 2 * g + halfH, halfW, halfH),
-      ];
+      return tiles(2, frame, g);
+    case 'nine':
+      return tiles(3, frame, g);
     case 'pip': {
       // The inset keeps the frame's shape, a third of its width, in from the corner.
       const m = Math.round(Math.min(W, H) * 0.05);

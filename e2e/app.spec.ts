@@ -484,6 +484,21 @@ test('grid: a quadrant layout makes four empty cells in a group', async ({
   await expect(page.locator('.panel')).toContainText('No video');
 });
 
+test('grid: three by three makes nine cells, named in order', async ({
+  page,
+}) => {
+  await page.getByRole('button', { name: 'Grid' }).click();
+  await page.getByLabel('Labels').selectOption('on');
+  await page.locator('[data-layout=nine]').click();
+  const layers = await page.evaluate(() =>
+    window.editor.project.layers.map((l) => l.text || l.kind),
+  );
+  expect(layers.filter((k) => k === 'video')).toHaveLength(9);
+  expect(layers.filter((k) => k !== 'video')).toEqual(
+    Array.from({ length: 9 }, (_, i) => `Clip ${i + 1}`),
+  );
+});
+
 test('grid: labels come as words grouped with the clips', async ({ page }) => {
   await page.getByRole('button', { name: 'Grid' }).click();
   await page.getByLabel('Background').selectOption('#ffffff');

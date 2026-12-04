@@ -36,6 +36,7 @@ describe('layouts', () => {
     expect(layout('stack', f, 0)).toHaveLength(2);
     expect(layout('three', f, 0)).toHaveLength(3);
     expect(layout('quad', f, 0)).toHaveLength(4);
+    expect(layout('nine', f, 0)).toHaveLength(9);
     expect(layout('pip', f, 0)).toHaveLength(2);
   });
 
@@ -74,6 +75,25 @@ describe('layouts', () => {
     expect(cells[0].h * 2 + 3 * 12).toBeCloseTo(1080);
     expect(edges(cells[0]).left).toBe(12);
     expect(edges(cells[1]).left - edges(cells[0]).right).toBeCloseTo(12);
+  });
+
+  it('three by three: nine equal cells, across each row then down', () => {
+    const cells = layout('nine', { w: 1920, h: 1080 }, 12);
+    expect(new Set(cells.map((c) => `${c.w}x${c.h}`)).size).toBe(1);
+    expect(cells[0].w * 3 + 4 * 12).toBeCloseTo(1920);
+    expect(cells[0].h * 3 + 4 * 12).toBeCloseTo(1080);
+    expect(edges(cells[0])).toMatchObject({ left: 12, top: 12 });
+    expect(edges(cells[8]).right).toBeCloseTo(1920 - 12);
+    expect(edges(cells[8]).bottom).toBeCloseTo(1080 - 12);
+    // The first row, left to right, then the next.
+    expect(cells.slice(0, 3).map((c) => c.y)).toEqual([
+      cells[0].y,
+      cells[0].y,
+      cells[0].y,
+    ]);
+    expect(cells[1].x).toBeGreaterThan(cells[0].x);
+    expect(cells[3].x).toBeCloseTo(cells[0].x);
+    expect(cells[3].y).toBeGreaterThan(cells[0].y);
   });
 
   it('one big, two small puts the big one along the long side', () => {
