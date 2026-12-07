@@ -140,7 +140,8 @@ export async function forgetUnused(used: Set<string>): Promise<void> {
   }
 }
 
-const isVideo = (l: Layer) => l.kind === 'video';
+// A video layer holding a still photo has no clip (its photo is kept with the images).
+const isVideo = (l: Layer) => l.kind === 'video' && !!l.media;
 
 /** The clips a project uses: their files, and a player for each video layer. */
 export class Videos {

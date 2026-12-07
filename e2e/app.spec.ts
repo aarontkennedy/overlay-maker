@@ -12,6 +12,9 @@ declare global {
           start: number;
           end: number;
           rotation: number;
+          name: string;
+          asset: string;
+          media: object | null;
         }[];
         aspect: string;
       };
@@ -482,6 +485,52 @@ test('grid: a quadrant layout makes four empty cells in a group', async ({
     'custom',
   );
   await expect(page.locator('.panel')).toContainText('No video');
+});
+
+test('grid: a cell takes a still photo as well as a clip', async ({ page }) => {
+  await page.getByRole('button', { name: 'Grid' }).click();
+  await page.locator('[data-layout=quad]').click();
+  await expect(page.locator('.panel')).toContainText('No video or photo');
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.locator('.panel').getByRole('button', { name: 'Choose…' }).click(),
+  ]);
+  await chooser.setFiles('e2e/fixtures/tile.png');
+  await expect(page.locator('.panel')).toContainText('Still photo');
+  // A photo has no moment in a clip to pick.
+  await expect(page.getByLabel('Starts in clip')).toHaveCount(0);
+  await expect(page.getByLabel('Zoom')).toBeVisible();
+  const cells = await page.evaluate(() =>
+    window.editor.project.layers.map((l) => ({
+      kind: l.kind,
+      name: l.name,
+      still: !l.media && !!l.asset,
+    })),
+  );
+  expect(cells.filter((c) => c.still)).toEqual([
+    { kind: 'video', name: 'tile', still: true },
+  ]);
+  // Clips chosen from the toolbar fill the cells still empty, not the photo's.
+  const [more] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page
+      .locator('.tools')
+      .getByRole('button', { name: 'Video', exact: true })
+      .click(),
+  ]);
+  await more.setFiles(['e2e/fixtures/tile.png', 'e2e/fixtures/tile.png']);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          window.editor.project.layers.filter((l) => !l.media && !!l.asset)
+            .length,
+      ),
+    )
+    .toBe(3);
+  expect(await page.evaluate(() => window.editor.project.layers.length)).toBe(
+    4,
+  );
 });
 
 test('grid: three by three makes nine cells, named in order', async ({

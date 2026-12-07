@@ -301,6 +301,7 @@ export function buildPanel(ed: Editor, el: HTMLElement) {
         ed.changed();
       };
       const missing = !!l.media && !ed.videos.has(l);
+      const still = !l.media && !!l.asset;
       parts.push(
         section(
           'Video',
@@ -312,7 +313,9 @@ export function buildPanel(ed: Editor, el: HTMLElement) {
               { class: missing ? 'warn' : 'meta' },
               l.media
                 ? `${missing ? 'Missing: ' : ''}${l.media.name} · ${l.media.width}×${l.media.height} · ${l.media.duration.toFixed(1)} s`
-                : 'No video',
+                : still
+                  ? 'Still photo'
+                  : 'No video or photo',
             ),
             h(
               'button',
@@ -321,48 +324,53 @@ export function buildPanel(ed: Editor, el: HTMLElement) {
                 ? missing
                   ? 'Find video…'
                   : 'Replace…'
-                : 'Choose video…',
+                : still
+                  ? 'Replace…'
+                  : 'Choose…',
             ),
           ),
-          h(
-            'div',
-            { class: 'grid2 clip-in' },
-            num(
-              'Starts in clip',
-              () => l.clipIn,
-              (n) => (l.clipIn = n),
-              { step: 0.1, min: 0, max: l.media?.duration ?? 0, unit: 's' },
-            ),
-            h(
-              'div',
-              { class: 'field' },
-              h('span', {}, 'Frame'),
-              h(
+          // A photo has no clip to pick a moment in.
+          l.media
+            ? h(
                 'div',
-                { class: 'frame-step' },
-                h(
-                  'button',
-                  {
-                    class: 'btn',
-                    title: 'Back a frame',
-                    'aria-label': 'Back a frame',
-                    onclick: step(-1),
-                  },
-                  '−1',
+                { class: 'grid2 clip-in' },
+                num(
+                  'Starts in clip',
+                  () => l.clipIn,
+                  (n) => (l.clipIn = n),
+                  { step: 0.1, min: 0, max: l.media?.duration ?? 0, unit: 's' },
                 ),
                 h(
-                  'button',
-                  {
-                    class: 'btn',
-                    title: 'On a frame',
-                    'aria-label': 'On a frame',
-                    onclick: step(1),
-                  },
-                  '+1',
+                  'div',
+                  { class: 'field' },
+                  h('span', {}, 'Frame'),
+                  h(
+                    'div',
+                    { class: 'frame-step' },
+                    h(
+                      'button',
+                      {
+                        class: 'btn',
+                        title: 'Back a frame',
+                        'aria-label': 'Back a frame',
+                        onclick: step(-1),
+                      },
+                      '−1',
+                    ),
+                    h(
+                      'button',
+                      {
+                        class: 'btn',
+                        title: 'On a frame',
+                        'aria-label': 'On a frame',
+                        onclick: step(1),
+                      },
+                      '+1',
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ),
+              )
+            : null,
           num(
             'Zoom',
             () => Math.round(l.zoom * 100),

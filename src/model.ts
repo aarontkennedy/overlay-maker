@@ -133,7 +133,8 @@ export interface Layer {
   wrap: Wrap | null;
   stick: Stick | null;
   /** Video: the file, the point in it shown at the layer's start (seconds), and how it fills
-   * its box (zoom 1 or more, pan -1 to 1 across and down). */
+   * its box (zoom 1 or more, pan -1 to 1 across and down). A video layer can hold a still
+   * photo instead: then it has no `media`, and the photo is in `asset`. */
   media: Media | null;
   clipIn: number;
   zoom: number;
@@ -324,6 +325,10 @@ export function setAspect(project: Project, aspect: AspectId): void {
 }
 
 /** How long a video layer can play: its clip from where it starts in it (no limit, for others). */
+/** A video layer holding a still photo rather than a clip. */
+export const isStill = (l: Layer) =>
+  l.kind === 'video' && !l.media && !!l.asset;
+
 export function clipRoom(l: Layer): number {
   return l.media ? l.media.duration - l.clipIn : Infinity;
 }

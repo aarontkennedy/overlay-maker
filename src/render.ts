@@ -172,17 +172,12 @@ function drawShape(ctx: Ctx, l: Layer, images: Images, shadow: () => void) {
         ctx.fill();
       }
       ctx.shadowColor = 'transparent';
-      const frame = images.get(l.id);
-      if (frame && l.media) {
-        const c = cover(
-          l.media.width,
-          l.media.height,
-          w,
-          h,
-          l.zoom,
-          l.panX,
-          l.panY,
-        );
+      // A clip's frame is kept by the layer's id; a still photo by its asset's.
+      const still = !l.media && l.asset ? images.get(l.asset) : undefined;
+      const frame = l.media ? images.get(l.id) : still;
+      const size = l.media ?? (still && sizeOf(still));
+      if (frame && size) {
+        const c = cover(size.width, size.height, w, h, l.zoom, l.panX, l.panY);
         ctx.save();
         ctx.clip();
         ctx.drawImage(frame, c.sx, c.sy, c.sw, c.sh, -w / 2, -h / 2, w, h);
@@ -196,6 +191,20 @@ function drawShape(ctx: Ctx, l: Layer, images: Images, shadow: () => void) {
       return;
     }
   }
+}
+
+/** A picture's own size (an SVG image element's `width` is the size it's shown at). */
+function sizeOf(img: CanvasImageSource): { width: number; height: number } {
+  const i = img as {
+    width: number;
+    height: number;
+    naturalWidth?: number;
+    naturalHeight?: number;
+  };
+  return {
+    width: i.naturalWidth || i.width,
+    height: i.naturalHeight || i.height,
+  };
 }
 
 // Preparing a route takes a moment: keep it while the route and its pacing stay the same.

@@ -27,7 +27,8 @@ three by three, or picture in picture, with a gap and a background colour. **Lab
 cells: a name on each clip, a caption under each, or a title across the top. Drop clips on the frame (or use
 **Video**) to fill the empty cells in order, or drop one on a cell to put it there. For each
 cell, **Starts in clip** (with a frame back or on) lines the clips up, and **Zoom** and **Pan**
-choose the part that fills the cell. Text and templates go on top as usual. The export is a
+choose the part that fills the cell. A cell can hold a still photo instead: choose one with
+**Video** or the cell's **Choose…**, or drop it on the cell. Text and templates go on top as usual. The export is a
 silent MP4: add sound or music in iMovie.
 
 Exports are frame-exact: each clip's frames are decoded in order (WebCodecs), or sought one

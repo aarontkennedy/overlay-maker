@@ -332,6 +332,24 @@ describe('video cells', () => {
     expect(none.names()).not.toContain('drawImage');
   });
 
+  it('crop a still photo to fill the cell, as they do a clip', () => {
+    const { ctx, calls } = fakeCtx();
+    const l = cell({ media: null, asset: 'photo' });
+    const photo = { width: 400, height: 800 } as unknown as CanvasImageSource;
+    drawLayer(ctx, l, stateAt(l, null, FRAME), 1, new Map([['photo', photo]]));
+    expect(calls.find((c) => c.name === 'drawImage')?.args).toEqual([
+      photo,
+      0,
+      200,
+      400,
+      400,
+      -250,
+      -250,
+      500,
+      500,
+    ]);
+  });
+
   it('draw a border over the clip, and no fill when there’s none', () => {
     const { ctx, calls, names } = fakeCtx();
     const l = cell({ fill: '', strokeWidth: 6, stroke: '#ffffff' });

@@ -40,6 +40,7 @@ import {
   duplicateLayer,
   fileName,
   frameOf,
+  isStill,
   newLayer,
   newProject,
   setAspect,
@@ -82,6 +83,11 @@ const TOOLS: { kind: Kind; label: string }[] = [
   { kind: 'video', label: 'Video' },
   { kind: 'route', label: 'Route' },
 ];
+
+const isVideoFile = (f: File) =>
+  f.type.startsWith('video/') || /\.(mov|mp4|m4v)$/i.test(f.name);
+const isImageFile = (f: File) =>
+  f.type.startsWith('image/') || /\.svg$/i.test(f.name);
 
 async function loadImage(
   blob: Blob,
@@ -168,7 +174,8 @@ export class Editor {
   });
   private videoInput = h('input', {
     type: 'file',
-    accept: 'video/*',
+    // A cell takes a still photo as well as a clip.
+    accept: 'video/*,image/*',
     multiple: true,
     hidden: true,
   });
@@ -285,7 +292,7 @@ export class Editor {
     await this.videos.restore(this.project);
     for (const l of this.project.layers) {
       if (
-        (l.kind !== 'image' && l.kind !== 'route') ||
+        (l.kind !== 'image' && l.kind !== 'route' && !isStill(l)) ||
         !l.asset ||
         this.images.has(l.asset)
       )
@@ -413,6 +420,21 @@ export class Editor {
   }
 
   async addImage(blob: Blob, name = 'Image'): Promise<void> {
+    const kept = await this.keepImage(blob, name);
+    if (!kept) return;
+    const { id, img } = kept;
+    const l = newLayer('image', this.project);
+    const { w, h } = this.frame;
+    const k = Math.min((w * 0.6) / img.width, (h * 0.6) / img.height);
+    l.w = Math.round(img.width * k);
+    l.h = Math.round(img.height * k);
+    l.asset = id;
+    l.name = name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Image';
+    this.insert(l);
+  }
+
+  /** Keeps an image and loads it for drawing: its asset id and picture, or null if it can't be read. */
+  private async keepImage(blob: Blob, name: string) {
     // Some browsers give SVG files no type, and won't draw them without it.
     const file =
       !blob.type && /\.svg$/i.test(name)
@@ -424,18 +446,11 @@ export class Editor {
       img = await loadImage(file);
     } catch {
       alert(`“${name}” couldn’t be opened as an image.`);
-      return;
+      return null;
     }
     await saveAsset(id, file);
     this.images.set(id, img);
-    const l = newLayer('image', this.project);
-    const { w, h } = this.frame;
-    const k = Math.min((w * 0.6) / img.width, (h * 0.6) / img.height);
-    l.w = Math.round(img.width * k);
-    l.h = Math.round(img.height * k);
-    l.asset = id;
-    l.name = name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Image';
-    this.insert(l);
+    return { id, img };
   }
 
   /** Asks for a GPX file: for one route layer, or for a new one. */
@@ -554,14 +569,27 @@ export class Editor {
     box.focus();
   }
 
-  /** Asks for video files: for one layer, or to fill the empty cells. */
+  /** Asks for video files or photos: for one layer, or to fill the empty cells. */
   chooseVideo(layerId: string | null): void {
     this.videoTarget = layerId;
     this.videoInput.click();
   }
 
-  /** Puts a clip in a video layer, and lengthens the video to show it if need be. */
+  /**
+   * Puts a clip in a video layer, and lengthens the video to show it if need be; or a still
+   * photo, which shows for as long as the layer does.
+   */
   async setVideo(l: Layer, file: File): Promise<void> {
+    if (isImageFile(file)) {
+      const kept = await this.keepImage(file, file.name);
+      if (!kept) return;
+      l.asset = kept.id;
+      l.media = null;
+      l.clipIn = 0;
+      l.name = file.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Photo';
+      this.changed({ structure: true });
+      return;
+    }
     let got;
     try {
       got = await this.videos.add(file);
@@ -590,7 +618,7 @@ export class Editor {
       files = files.slice(1);
     }
     const empty = this.project.layers.filter(
-      (l) => l.kind === 'video' && !l.media,
+      (l) => l.kind === 'video' && !l.media && !l.asset,
     );
     for (const f of files) {
       let l = empty.shift();
@@ -1034,22 +1062,21 @@ export class Editor {
     this.stageEl.addEventListener('drop', async (e) => {
       e.preventDefault();
       this.stageEl.classList.remove('drop');
-      const files = Array.from(e.dataTransfer?.files ?? []);
-      const videos = files.filter(
-        (f) => f.type.startsWith('video/') || /\.(mov|mp4|m4v)$/i.test(f.name),
-      );
-      for (const f of files)
-        if (f.type.startsWith('image/') || /\.svg$/i.test(f.name))
-          await this.addImage(f, f.name);
-      // A clip dropped on a cell goes in that cell, and a track on a route goes in it.
+      let files = Array.from(e.dataTransfer?.files ?? []);
+      // A clip or photo dropped on a cell goes in that cell, and a track on a route goes in it.
       const under = hit(this.project.layers, this.point(e));
+      const first = files.find((f) => isVideoFile(f) || isImageFile(f));
+      if (under?.kind === 'video' && first) {
+        await this.setVideo(under, first);
+        files = files.filter((f) => f !== first);
+      }
+      // Other photos go on the frame, and other clips fill the empty cells.
+      const videos = files.filter(isVideoFile);
+      for (const f of files.filter(isImageFile)) await this.addImage(f, f.name);
       for (const f of files)
         if (/\.gpx$/i.test(f.name))
           await this.loadGpx(f, under?.kind === 'route' ? under : undefined);
-      await this.placeVideos(
-        videos,
-        under?.kind === 'video' ? under : undefined,
-      );
+      await this.placeVideos(videos);
     });
     document.addEventListener('paste', async (e) => {
       if (isTyping(e.target)) return;
